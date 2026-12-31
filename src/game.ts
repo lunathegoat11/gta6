@@ -17,6 +17,7 @@ import { LightBars } from './effects/lightBars';
 import { Sound } from './audio/sound';
 import { TEMPO } from './audio/noises';
 import { Radar } from './ui/radar';
+import { loadBodies } from './player/bodies';
 import { Figure, armory } from './player/figure';
 import { GunWheel } from './ui/gunWheel';
 import { photograph, single } from './ui/pictures';
@@ -60,7 +61,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.72;
 
-  const look = await loadLook(renderer, SUN);
+  const [look] = await Promise.all([loadLook(renderer, SUN), loadBodies(renderer)]);
   const scene = new Scene();
   scene.background = look.sky;
   scene.environment = look.light;

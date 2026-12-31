@@ -1,12 +1,13 @@
 import {
-  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
+  AnimationMixer, CircleGeometry, Color, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, SphereGeometry, Vector3,
   type AnimationAction, type Bone, type Object3D,
 } from 'three';
 import type { Look } from '../people/looks';
+import { bodies } from './bodies';
 import { outfit } from './outfit';
 import { holdUp } from './hold';
 import { HEIGHT, PUNCH, RUN_SPEED, type Player } from './player';
-import { BONES, clip, makeSkeleton, type ClipName } from './skeleton';
+import { BONES, REST, clip, makeSkeleton, type ClipName } from './skeleton';
 import { LYING } from './tumble';
 import { clothes } from './wounds';
 
@@ -34,6 +35,10 @@ const WALK_PACE = (walkClip.distance / walkClip.duration) * SCALE;
 const RUN_PACE = (runClip.distance / runClip.duration) * SCALE;
 
 type Base = Extract<ClipName, 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop' | 'walk' | 'run' | 'jump' | 'fall'>;
+
+const dye = new Color();
+const [LEFT_ARM, RIGHT_ARM] = [BONES.indexOf('LeftArm'), BONES.indexOf('RightArm')];
+const TUCK = 0.15; // radians the arms come closer to the body
 
 type Still = 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop';
 const STILLS: Still[] = ['idle', 'look', 'guard', 'dance', 'house', 'hiphop'];
@@ -63,19 +68,32 @@ export class Figure {
   private middle = new Vector3();
   private reach = new Quaternion();
   private size: number;
-  private cloth = clothes();
+  private cloth: ReturnType<typeof clothes>;
+  /** Where the hips are at rest, and how long the legs are compared with those the clips were made for. */
+  private hips: Vector3 | null = null;
+  private legs = 1;
+  /** What the clips themselves wanted, before it was fitted to this body. */
+  private clean: { hips: Vector3; arms: Quaternion[] } | null = null;
+  private beanie: Mesh | null = null;
   private guns = new Map<Player['gun'], Object3D>();
 
   constructor(look: Look) {
-    this.size = SCALE * look.tall;
-    const skeleton = makeSkeleton();
+    const body = bodies.get(look.body);
+    this.size = (body ? 1 : SCALE) * look.tall;
+    this.cloth = clothes(body);
+    if (body) {
+      this.hips = body.joints[0]!;
+      this.legs = this.hips.y / REST[0]!.y;
+    }
+    const skeleton = makeSkeleton(body?.joints);
     this.bones = skeleton.bones;
-    this.model = new SkinnedMesh(outfit(look), this.cloth.material);
+    this.model = new SkinnedMesh(body?.geometry ?? outfit(look), this.cloth.material);
     this.model.add(this.bones[0]!);
     this.model.bind(skeleton);
     this.model.boundingSphere = new Sphere(new Vector3(0, 0.95, 0), 1.7); // roomy, so it need not be worked out again
     this.model.scale.setScalar(this.size);
     this.model.receiveShadow = true;
+    if (body) this.dress(look);
     this.root.add(this.model);
     this.mixer = new AnimationMixer(this.model);
     const action = (from: ReturnType<typeof clip>['whole'], held: boolean) => {
@@ -109,7 +127,7 @@ export class Figure {
 
     this.speed = MathUtils.damp(this.speed, player.actual.length(), 14, dt);
     this.leap(player, dt);
-    const pace = this.speed / (this.size / SCALE); // short legs take more steps
+    const pace = this.speed / ((this.size / SCALE) * this.legs); // short legs take more steps
     // Standing gives way to walking, and walking to running, each by its share.
     const moving = Math.min(1, pace / 1.1);
     const running = MathUtils.clamp((pace - WALK_PACE * 1.25) / (RUN_PACE - WALK_PACE * 1.25), 0, 1);
@@ -141,7 +159,7 @@ export class Figure {
       : MathUtils.mapLinear(swing, PUNCH.lands, PUNCH.ends, JAB.contact, JAB.back);
     this.lay('punch', swing >= 0 && swing < PUNCH.ends - 0.1 ? 1 : 0, jab, moving, dt);
     this.lay('hit', flinch < 0.42 ? 1 : 0, 0.1 + Math.min(flinch, 0.8), moving, dt);
-    this.mixer.update(dt);
+    this.advance(dt);
     this.reachOut(player.reaching);
     this.handsUp(player.yielding);
     if (player.armed) holdUp(this.bones, player.gun, player.tilt, MathUtils.smoothstep(player.aiming, 0, 1));
@@ -177,7 +195,7 @@ export class Figure {
     this.base.jump.time = JUMP.crouch;
     this.weigh({ idle: (1 - loose) * (1 - crouch), fall: loose * (1 - crouch), jump: crouch });
     for (const o of Object.values(this.over)) for (const a of [o.upper, o.legs]) a.setEffectiveWeight((o.share = 0));
-    this.mixer.update(dt);
+    this.advance(dt);
     this.drawnY = null;
     this.speed = this.air = this.landed = 0;
     for (const model of this.guns.values()) model.visible = false;
@@ -219,6 +237,27 @@ export class Figure {
     this.air = MathUtils.damp(this.air, grounded ? 0 : 1, grounded ? 30 : 18, dt);
   }
 
+  /**
+   * Moves the clips on and fits them to this body: they carry the hips at the height of the one they were made with,
+   * and hold the arms away from its broad sides. The mixer only writes what changed, so it has to find its own values again.
+   */
+  private advance(dt: number): void {
+    if (!this.hips) return void this.mixer.update(dt);
+    const root = this.bones[0]!;
+    const arms = [this.bones[LEFT_ARM]!, this.bones[RIGHT_ARM]!];
+    if (this.clean) {
+      root.position.copy(this.clean.hips);
+      arms.forEach((a, i) => a.quaternion.copy(this.clean!.arms[i]!));
+    } else this.clean = { hips: new Vector3(), arms: [new Quaternion(), new Quaternion()] };
+    this.mixer.update(dt);
+    this.clean.hips.copy(root.position);
+    arms.forEach((a, i) => {
+      this.clean!.arms[i]!.copy(a.quaternion);
+      a.quaternion.premultiply(this.reach.setFromAxisAngle(FORWARD, i ? TUCK : -TUCK));
+    });
+    root.position.sub(REST[0]!).multiplyScalar(this.legs).add(this.hips);
+  }
+
   private weigh(weights: Partial<Record<Base, number>>): void {
     for (const name of Object.keys(this.base) as Base[]) this.base[name].setEffectiveWeight(weights[name] ?? 0);
   }
@@ -249,7 +288,22 @@ export class Figure {
 
   /** Other clothes on the same body. */
   dress(look: Look): void {
-    this.model.geometry = outfit(look);
+    if (!this.hips) {
+      this.model.geometry = outfit(look);
+      return;
+    }
+    const { top, pants, shoes } = look.dyed ?? {};
+    [top, pants, shoes].forEach((c, i) => {
+      dye.set(c ?? 0);
+      this.cloth.dyes[i]!.set(dye.r, dye.g, dye.b, c === undefined ? 0 : 1);
+    });
+    if (look.dyed && look.hat && !this.beanie) {
+      this.beanie = new Mesh(new SphereGeometry(1, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.099, 0.118, 0.12), new MeshStandardMaterial({ color: 0x17181b, roughness: 0.95 }));
+      this.beanie.position.set(0, 0.128, 0.022);
+      this.beanie.rotation.x = -0.16;
+      this.bones[BONES.indexOf('Head')]!.add(this.beanie);
+    }
+    if (this.beanie) this.beanie.visible = look.hat;
   }
 
   /** Starts a dance at a moment, so that people who dance together do so in step. */

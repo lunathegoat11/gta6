@@ -77,11 +77,11 @@ describe('what one wears', () => {
     const [fleece, carhartt] = [GARMENTS[0]!, GARMENTS[1]!];
     expect(w.wear(carhartt, 50)).toBeNull();
     expect(w.wear(fleece, 500)).toBe(fleece.price);
-    expect(w.look.coat).toBe(fleece.wears.coat);
+    expect(w.look.dyed?.top).toBe(fleece.color);
     expect(w.wear(carhartt, 500)).toBe(carhartt.price);
     expect(w.wear(fleece, 0)).toBe(0);
     expect(w.wearing(fleece)).toBe(true);
-    expect(w.look.pants).toBeDefined();
+    expect(w.look.dyed?.top).toBe(fleece.color);
   });
 
   it('a vest takes most of a bullet until it is used up', async () => {

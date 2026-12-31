@@ -1,4 +1,5 @@
-import { MeshStandardMaterial, Vector3, Vector4 } from 'three';
+import { DoubleSide, MeshStandardMaterial, Vector3, Vector4 } from 'three';
+import type { Body } from './bodies';
 
 export const MOST = 8;
 
@@ -17,12 +18,32 @@ export function woundAt(at: Vector3, size: number): Wound {
   return { x: Math.sin(around) * 0.17, y, z: Math.cos(around) * 0.12, size, age: 0 };
 }
 
+/**
+ * Dyes clothes and leaves skin alone. Folds stay, because only the color changes and not how light or dark a spot is
+ * compared with the cloth around it. The head has its own part of the sheet, to the right of the body's.
+ */
+const DYE = /* glsl */ `
+  if (vMapUv.x < 0.6667) {
+    float light = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+    float arm = abs(vRest.x);
+    if (vRest.y > 0.93) {
+      float cloth = arm < 0.6 ? 1.0 - smoothstep(0.075, 0.12, light) * step(0.36, arm) : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, uDyes[0].rgb * clamp(light / 0.0185, 0.45, 1.5), uDyes[0].a * cloth);
+    } else if (vRest.y > 0.095) diffuseColor.rgb = mix(diffuseColor.rgb, uDyes[1].rgb * clamp(light / 0.026, 0.5, 1.6), uDyes[1].a);
+    else diffuseColor.rgb = mix(diffuseColor.rgb, uDyes[2].rgb * clamp(0.75 + light * 2.0, 0.5, 1.2), uDyes[2].a * (1.0 - smoothstep(0.35, 0.5, light)));
+  }`;
+
 /** Clothes that can soak up blood. Every person has their own, but the graphics card sees one program. */
-export function clothes(): { material: MeshStandardMaterial; stains: Vector4[] } {
+export function clothes(body?: Body): { material: MeshStandardMaterial; stains: Vector4[]; dyes: Vector4[] } {
   const stains = Array.from({ length: MOST }, () => new Vector4(0, -9, 0, 0));
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  /** Jacket, pants and shoes: a color, and how much of it. */
+  const dyes = Array.from({ length: 3 }, () => new Vector4());
+  const material = body
+    ? new MeshStandardMaterial({ map: body.map, normalMap: body.normalMap, roughness: 0.74, alphaTest: 0.42, side: DoubleSide, envMapIntensity: 0.75 })
+    : new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uStains'] = { value: stains };
+    shader.uniforms['uDyes'] = { value: dyes };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
@@ -30,9 +51,11 @@ export function clothes(): { material: MeshStandardMaterial; stains: Vector4[] }
       .replace('#include <common>', `#include <common>
         varying vec3 vRest;
         uniform vec4 uStains[${MOST}];
+        uniform vec4 uDyes[3];
         float soaked = 0.0;
         float ragged(vec3 p) { return sin(p.x * 61.0 + p.y * 23.0) * sin(p.y * 47.0 - p.z * 31.0) * sin(p.z * 71.0 + p.x * 17.0); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        ${body ? DYE : ''}
         for (int i = 0; i < ${MOST}; i++) {
           vec4 s = uStains[i];
           if (s.w <= 0.0) continue;
@@ -43,6 +66,6 @@ export function clothes(): { material: MeshStandardMaterial; stains: Vector4[] }
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.005, 0.006), vec3(0.055, 0.001, 0.002), soaked), soaked * 0.94);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, soaked);');
   };
-  material.customProgramCacheKey = () => 'clothes';
-  return { material, stains };
+  material.customProgramCacheKey = () => (body ? 'realistic' : 'clothes');
+  return { material, stains, dyes };
 }

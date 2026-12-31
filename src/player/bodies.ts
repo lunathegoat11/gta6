@@ -1,0 +1,42 @@
+import {
+  BufferAttribute, BufferGeometry, SRGBColorSpace, TextureLoader, Vector3, type Texture, type WebGLRenderer,
+} from 'three';
+
+/** A realistic person: their shape in the T-pose, their own proportions, and the sheet with skin and clothes. */
+export interface Body {
+  geometry: BufferGeometry;
+  /** Where each bone sits from its parent, in the order of BONES. */
+  joints: Vector3[];
+  map: Texture;
+  normalMap: Texture;
+}
+
+type Span = [offset: number, length: number];
+interface Entry { height: number; joints: [number, number, number][]; position: Span; normal: Span; uv: Span; skin: Span; weight: Span; index: Span }
+
+/** Filled by loadBodies. While it is empty, as in tests, people are drawn from simple shapes. */
+export const bodies = new Map<string, Body>();
+
+/** Everyone there is, made by tools/bake-people.mjs from Microsoft's Rocketbox characters. */
+export async function loadBodies(renderer: WebGLRenderer): Promise<void> {
+  const at = (path: string) => `${import.meta.env.BASE_URL}${path}`;
+  const [list, data] = await Promise.all([
+    fetch(at('models/people.json')).then((r) => r.json() as Promise<Record<string, Entry>>),
+    fetch(at('models/people.bin')).then((r) => r.arrayBuffer()),
+  ]);
+  const textures = new TextureLoader();
+  await Promise.all(Object.entries(list).map(async ([name, e]) => {
+    const [map, normalMap] = await Promise.all([textures.loadAsync(at(`textures/people/${name}.color.webp`)), textures.loadAsync(at(`textures/people/${name}.normal.webp`))]);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 4;
+    for (const t of [map, normalMap]) renderer.initTexture(t);
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(Float32Array.from(new Int16Array(data, ...e.position), (v) => v / 14000), 3));
+    g.setAttribute('normal', new BufferAttribute(new Int8Array(data, ...e.normal), 3, true));
+    g.setAttribute('uv', new BufferAttribute(new Uint16Array(data, ...e.uv), 2, true));
+    g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(data, ...e.skin), 4));
+    g.setAttribute('skinWeight', new BufferAttribute(new Uint8Array(data, ...e.weight), 4, true));
+    g.setIndex(new BufferAttribute(new Uint16Array(data, ...e.index), 1));
+    bodies.set(name, { geometry: g, joints: e.joints.map((j) => new Vector3(...j)), map, normalMap });
+  }));
+}

@@ -11,17 +11,17 @@ export interface Garment {
 }
 
 export const GARMENTS: Garment[] = [
-  { name: 'Nike Tech Fleece', kind: 'top', price: 130, color: 0x202226, wears: { coat: 0x202226, shirt: 0x8d9298 } },
-  { name: 'Carhartt Detroit Jacket', kind: 'top', price: 190, color: 0x8a5a2b, wears: { coat: 0x8a5a2b, shirt: 0x2a2b2f } },
-  { name: 'The North Face Nuptse', kind: 'top', price: 330, color: 0xd9a514, wears: { coat: 0xd9a514, shirt: 0x101114 } },
-  { name: 'Supreme Box Logo Hoodie', kind: 'top', price: 450, color: 0xb3161c, wears: { coat: 0xb3161c, shirt: 0xe9e6df } },
-  { name: "Levi's 501", kind: 'pants', price: 90, color: 0x3a5578, wears: { pants: 0x3a5578 } },
-  { name: 'Adidas Track Pants', kind: 'pants', price: 75, color: 0x121316, wears: { pants: 0x121316 } },
-  { name: 'Dickies 874', kind: 'pants', price: 45, color: 0x9a8560, wears: { pants: 0x9a8560 } },
-  { name: 'Nike Air Force 1', kind: 'shoes', price: 115, color: 0xf0eee9, wears: { shoes: 0xf0eee9 } },
-  { name: 'Air Jordan 1', kind: 'shoes', price: 190, color: 0xb01c22, wears: { shoes: 0xb01c22 } },
-  { name: 'Timberland 6-Inch', kind: 'shoes', price: 210, color: 0xb9803c, wears: { shoes: 0xb9803c } },
-  { name: 'Carhartt Beanie, black', kind: 'head', price: 25, color: 0x17181b, wears: { hat: true, hair: 0x17181b } },
+  { name: 'Nike Tech Fleece', kind: 'top', price: 130, color: 0x202226, wears: { dyed: { top: 0x202226 } } },
+  { name: 'Carhartt Detroit Jacket', kind: 'top', price: 190, color: 0x8a5a2b, wears: { dyed: { top: 0x8a5a2b } } },
+  { name: 'The North Face Nuptse', kind: 'top', price: 330, color: 0xd9a514, wears: { dyed: { top: 0xd9a514 } } },
+  { name: 'Supreme Box Logo Hoodie', kind: 'top', price: 450, color: 0xb3161c, wears: { dyed: { top: 0xb3161c } } },
+  { name: "Levi's 501", kind: 'pants', price: 90, color: 0x3a5578, wears: { dyed: { pants: 0x3a5578 } } },
+  { name: 'Adidas Track Pants', kind: 'pants', price: 75, color: 0x121316, wears: { dyed: { pants: 0x121316 } } },
+  { name: 'Dickies 874', kind: 'pants', price: 45, color: 0x9a8560, wears: { dyed: { pants: 0x9a8560 } } },
+  { name: 'Nike Air Force 1', kind: 'shoes', price: 115, color: 0xf0eee9, wears: { dyed: { shoes: 0xf0eee9 } } },
+  { name: 'Air Jordan 1', kind: 'shoes', price: 190, color: 0xb01c22, wears: { dyed: { shoes: 0xb01c22 } } },
+  { name: 'Timberland 6-Inch', kind: 'shoes', price: 210, color: 0xb9803c, wears: { dyed: { shoes: 0xb9803c } } },
+  { name: 'Carhartt Beanie, black', kind: 'head', price: 25, color: 0x17181b, wears: { hat: true } },
 ];
 
 /** What the player owns and has on. */
@@ -44,7 +44,8 @@ export class Wardrobe {
     if (cost > cash) return null;
     this.owned.add(g);
     this.on.set(g.kind, g);
-    this.look = Object.assign({ ...PLAYER_LOOK }, ...[...this.on.values()].map((o) => o.wears)) as Look;
+    const worn = [...this.on.values()].map((o) => o.wears);
+    this.look = { ...PLAYER_LOOK, hat: worn.some((w) => w.hat), dyed: Object.assign({}, ...worn.map((w) => w.dyed)) as Look['dyed'] };
     return cost;
   }
 }

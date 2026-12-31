@@ -19,15 +19,19 @@ const INVERSES = REST.map((at) => new Matrix4().makeTranslation(-at.x, -at.y, -a
 const LEGS = /Hips|Leg|Foot|Toe/;
 
 /** A skeleton of one's own. The first bone is the root of the rest. */
-export function makeSkeleton(): Skeleton {
-  const bones = data.bones.map((b) => {
+export function makeSkeleton(joints?: readonly Vector3[]): Skeleton {
+  const bones = data.bones.map((b, i) => {
     const bone = new Bone();
     bone.name = b.name;
-    bone.position.set(...(b.at as [number, number, number]));
+    if (joints) bone.position.copy(joints[i]!);
+    else bone.position.set(...(b.at as [number, number, number]));
     return bone;
   });
   data.bones.forEach((b, i) => bones[b.parent]?.add(bones[i]!));
-  return new Skeleton(bones, INVERSES);
+  if (!joints) return new Skeleton(bones, INVERSES);
+  const rest: Vector3[] = [];
+  data.bones.forEach((b, i) => rest.push(joints[i]!.clone().add(rest[b.parent] ?? new Vector3())));
+  return new Skeleton(bones, rest.map((at) => new Matrix4().makeTranslation(-at.x, -at.y, -at.z)));
 }
 
 function unpack(text: string, scale: number): Float32Array {
