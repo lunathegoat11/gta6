@@ -38,14 +38,17 @@ original characters, businesses and missions.
    Tuned after playtest: gas works against the handbrake, slides hold an angle, grip returns over about 0.7 s, skid marks.
    Gets as many tuning rounds as it needs.
    *Done when:* driving in circles is fun with nothing else to do.
-4. **Crashes.** (built, awaiting approval) Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.
+4. **Crashes.** (built) Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.
    Added on request: bailing out of a moving car, with injuries that depend on speed. The player's
    health bar came forward from step 8 for this.
    *Done when:* hitting something at 20 and at 80 km/h feels clearly different.
 
 ## Phase C: a street that reacts
 
-5. **Traffic.** One lane first, then turns, signals and lane changes. Cars brake for obstacles.
+5. **Traffic.** (built, awaiting approval) One lane first, then turns, signals and lane changes. Cars brake for obstacles.
+   24 cars on one-way roads, circling the block counterclockwise. They queue, change lanes, go around
+   wrecks, and take real damage when hit. A car that hits the player on foot knocks them down.
+   *Done when:* a car left anywhere in the road slows traffic down but never locks it up.
 6. **Pedestrians.** Ten people walking the sidewalks, then 30 or more if the frame rate allows.
 7. **Reactions.** One shared event system ("crash here", "gunshot here", "car approaching").
    People notice by sight or distance, then dodge, freeze, flee, film or call the police.

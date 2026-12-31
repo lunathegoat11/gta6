@@ -10,6 +10,9 @@ import { TICK, createWorld, groups } from './core/physics';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
 import { Player, type Command } from './player/player';
+import { SignalLights } from './traffic/signalLights';
+import { Traffic } from './traffic/traffic';
+import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
 import { Car, ROLLING, type Pedals } from './vehicle/car';
 import { CarModel } from './vehicle/carModel';
@@ -55,11 +58,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const player = new Player(world, SPAWN);
   const figure = new Figure(FACING_WEST + Math.PI);
   const car = new Car(world, CAR_SPAWN.x, CAR_SPAWN.z, CAR_SPAWN.heading);
+  const traffic = new Traffic(world, player, car, props);
+  const trafficModel = new TrafficModel(traffic.cars);
+  const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel();
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
-  scene.add(figure.root, figure.shadow, carModel.root, carModel.shadow, skidMarks.mesh, effects.group);
+  scene.add(figure.root, figure.shadow, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group);
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 500);
   root.replaceChildren(renderer.domElement);
@@ -173,6 +179,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         car.placeAt(CAR_SPAWN.x, 1, CAR_SPAWN.z, CAR_SPAWN.heading);
         carModel.repair();
       }
+      traffic.reset();
       props.reset(driving ? [car.position] : [car.position, player.feet]);
       effects.stopWater();
     }
@@ -189,9 +196,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
       if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
       car.tick();
       props.tick(car);
+      traffic.tick(driving);
+      const runner = driving || player.posture === 'down' || player.posture === 'out' ? null : traffic.hitting(player);
+      if (runner) {
+        player.struck(runner.velocity);
+        feel.hit(4 + runner.velocity.length() * 0.5);
+      }
       world.step();
       car.read();
       props.read();
+      traffic.read();
       if (player.posture === 'down' && player.tumble.velocity.length() > 3 && player.tumble.velocity.y < 1) {
         effects.slide(player.feet, player.tumble.velocity);
       }
@@ -205,12 +219,20 @@ export async function startGame(root: HTMLElement): Promise<void> {
         carModel.crumple(impact, car);
         if (driving) feel.hit(impact.strength);
       }
+      for (const crash of traffic.crashes) {
+        // The player's own crashes already have effects.
+        if (crash.point.distanceTo(car.position) < 5 && car.impacts.length > 0) continue;
+        effects.hit(crash, crash, groundBelow(crash.point, 0.1));
+      }
       unspent -= TICK;
     }
     const blend = unspent / TICK;
     carAt.lerpVectors(car.previousPosition, car.position, blend);
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
+    trafficModel.update(blend, dt);
+    signalLights.update();
+    traffic.tidy(camera, dt);
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
     effects.update(car, nose.set(0, 0.3, 1.5).applyQuaternion(carTurn).add(carAt), road, dt);
@@ -253,7 +275,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { car, player, props, camera, scene, renderer, getIn, getOut } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { traffic, car, player, props, camera, scene, renderer, getIn, getOut } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   await renderer.compileAsync(scene, camera);

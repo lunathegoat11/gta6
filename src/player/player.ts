@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
-import { PLAYER, SOLID, THIN, VEHICLE } from '../world/solids';
+import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
 import { LYING, Tumble } from './tumble';
 
 export const RADIUS = 0.3;
@@ -12,7 +12,7 @@ const JUMP_SPEED = 6.4; // about 1.1 m high: enough to hop onto a car hood
 const COYOTE = 0.1; // seconds you can still jump after leaving an edge
 const BUFFER = 0.12; // seconds a jump pressed too early is remembered
 const EDGE = 210;
-const OBSTACLES = groups(PLAYER, SOLID | THIN | VEHICLE);
+const OBSTACLES = groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC);
 const STEP_DOWN = 0.3; // drops up to this high are walked down, not fallen
 const FOOT_INSET = 0.03; // keeps the ground check from brushing walls
 const SKIN = 0.02; // gap Rapier keeps around the capsule
@@ -20,6 +20,7 @@ const SKIN = 0.02; // gap Rapier keeps around the capsule
 const LIGHT = 60; // kilograms the player can shove aside by walking
 const SAFE_JUMP = 3; // leaving a car slower than this does no harm, metres per second
 const ROAD_RASH = 0.0013; // health lost per (m/s)² above that: 20 mph costs 5%, 40 about 30%, 70 knocks you out
+const RUN_OVER = 0.0024; // the same for being hit by a car: 20 mph costs 20%, 40 most of it
 const RISE_TIME = 0.8;
 const OUT_TIME = 3.4;
 const REST = 6; // seconds without harm before health starts to come back
@@ -118,6 +119,20 @@ export class Player {
     this.previousRotation.copy(this.rotation);
     const speed = Math.hypot(velocity.x, velocity.z);
     this.hurt(ROAD_RASH * Math.max(0, speed - SAFE_JUMP) ** 2);
+  }
+
+  /** Knocked down by something moving at this velocity. */
+  struck(velocity: Vector3): void {
+    this.placeAt(this.feet.clone());
+    this.body.setEnabled(false);
+    this.posture = 'down';
+    const speed = Math.hypot(velocity.x, velocity.z);
+    const throwBy = new Vector3(velocity.x * 0.95, 2 + speed * 0.16, velocity.z * 0.95);
+    this.tumble.start(new Vector3(this.feet.x, this.feet.y + 0.9, this.feet.z), throwBy);
+    this.lieAsTumbling();
+    this.previous.copy(this.feet);
+    this.previousRotation.copy(this.rotation);
+    this.hurt(RUN_OVER * speed * speed);
   }
 
   hurt(amount: number): void {

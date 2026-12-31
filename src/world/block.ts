@@ -1,31 +1,20 @@
 import {
   BoxGeometry, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry,
-  Mesh, MeshLambertMaterial, PlaneGeometry,
+  Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry,
 } from 'three';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
-import type { PropKind, PropPlan } from './props';
+import { STOP_ON_AVENUE, STOP_ON_STREET } from '../traffic/roads';
+import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } from './grid';
+import type { SignalLamp, PropKind, PropPlan } from './props';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
 import { SignBatch } from './signs';
 
-/*
- * One unit is one metre. Avenues run along z, side streets along x.
- * A real Manhattan block is about 80 x 270 m; this one is roughly half scale.
- */
-const BLOCK_X = 140;
-const BLOCK_Z = 56;
-const AVENUE = 16;
-const STREET = 10;
 const SIDEWALK = 4.5;
 const CURB = 0.16;
 const ROW_DEPTH = 20;
 const FLOOR = 3.3;
 const SHOP = 4.4;
-
-const HALF_X = BLOCK_X / 2;
-const HALF_Z = BLOCK_Z / 2;
-const AVENUE_X = HALF_X + AVENUE / 2;
-const STREET_Z = HALF_Z + STREET / 2;
 
 const BRICK = [0x8f4a3a, 0xa65f47, 0x7a3f35, 0xb58a68, 0xc2a583, 0x6d5148, 0x9c7b62];
 const STONE = [0xb9b2a4, 0x9da3a8, 0xc9bfae, 0x858b92];
@@ -47,6 +36,7 @@ class BlockBuilder {
     boxes: new ShapeBatch(new BoxGeometry(), lambert()),
     cylinders: new ShapeBatch(new CylinderGeometry(0.5, 0.5, 1, 12), lambert()),
     blobs: new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true)),
+    lamps: new ShapeBatch(new IcosahedronGeometry(0.5, 1), new MeshBasicMaterial(), false),
   };
   signs = new SignBatch();
   solids: Solid[] = [];
@@ -97,7 +87,7 @@ class BlockBuilder {
     for (const side of [-1, 1]) {
       // Avenue lane dashes, skipping the intersections.
       for (let z = -120; z <= 120; z += 9) {
-        if (Math.abs(Math.abs(z) - STREET_Z) < STREET / 2 + 6) continue;
+        if (Math.abs(Math.abs(z) - STREET_Z) < STREET / 2 + 6 || Math.abs(Math.abs(z) - STREET_Z - 66) < 10) continue;
         for (const lane of [-AVENUE / 6, AVENUE / 6]) mark(side * AVENUE_X + lane, z, 0.15, 3);
       }
       for (const end of [-1, 1]) {
@@ -107,7 +97,30 @@ class BlockBuilder {
           const cx = side * (AVENUE_X + edge * (AVENUE / 2 + 2.5));
           for (let z = -STREET / 2 + 1; z < STREET / 2; z += 1.4) mark(cx, end * STREET_Z + z, 3, 0.6);
         }
+        // Stop line. The east avenue runs north, the west one south.
+        mark(side * AVENUE_X, end * STREET_Z + side * (STOP_ON_AVENUE - 0.4), AVENUE - 1, 0.4);
+        for (const lane of [-1, 0, 1]) {
+          this.arrow(side * AVENUE_X + lane * 4.2, end * STREET_Z + side * (STOP_ON_AVENUE + 9), 0, -side);
+        }
       }
+      // The street on this side of the block runs toward its own avenue.
+      const z = side * STREET_Z;
+      mark(side * (AVENUE_X - STOP_ON_STREET + 0.4), z + side * 1, 0.4, STREET - 2.4);
+      for (let x = -57; x <= 57; x += 9) mark(x, z + side * 1, 3, 0.15);
+      for (const lane of [-1, 3]) for (const x of [-50, 50]) this.arrow(x, z + side * lane, side, 0);
+    }
+  }
+
+  /** A painted arrow pointing along (dx, dz). */
+  private arrow(x: number, z: number, dx: number, dz: number): void {
+    const yaw = Math.atan2(dx, dz);
+    this.paint.stand(x, 0, z, 0.16, 0.02, 2.2, 0xd9d9d2, { y: yaw });
+    for (const s of [-1, 1]) {
+      const along = 0.78;
+      const across = s * 0.28;
+      this.paint.stand(
+        x + dx * along + dz * across, 0, z + dz * along - dx * across, 0.16, 0.02, 0.95, 0xd9d9d2, { y: yaw - s * 0.65 },
+      );
     }
   }
 
@@ -291,6 +304,14 @@ class BlockBuilder {
       for (const end of [-1, 1]) {
         const x = end * (HALF_X - 0.7);
         this.cylinders.stand(x, CURB, curb, 0.46, 0.05, 0.46, 0x2c3033);
+        const lamps: SignalLamp[] = [];
+        const lights = (lx: number, top: number, lz: number, avenue: boolean) => {
+          (['red', 'amber', 'green'] as const).forEach((light, i) => {
+            lamps.push({ index: this.loose.lamps.matrices.length, light, avenue });
+            const flat = avenue ? [0.26, 0.14] as const : [0.14, 0.26] as const;
+            this.loose.lamps.add(lx, top - i * 0.33, lz, flat[0], 0.26, flat[1], 0x333333);
+          });
+        };
         this.prop('signal', x, CURB, curb, () => {
           this.loose.cylinders.stand(x, CURB, curb, 0.2, 5.6, 0.2, metal);
           this.post(x, CURB, curb, 0.2, 5.6);
@@ -298,9 +319,15 @@ class BlockBuilder {
           this.block(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, THIN);
           this.loose.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, CAB);
           this.block(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, THIN);
-          [0xd0392b, 0xe0a020, 0x37a34a].forEach((c, i) =>
-            this.loose.blobs.add(x + end * 4.6, 5.4 - i * 0.33, curb + side * 0.2, 0.24, 0.24, 0.16, c));
+          // Avenue drivers come from the south on the east side and from the north on the west side.
+          lights(x + end * 4.6, 5.38, curb + end * 0.2, true);
+          if (end === side) {
+            // Only these two corners have a side street running up to them.
+            this.loose.boxes.stand(x - end * 0.15, 3, curb + side * 0.3, 0.4, 1.1, 0.4, CAB);
+            lights(x - end * 0.35, 3.88, curb + side * 0.3, false);
+          }
         });
+        this.props[this.props.length - 1]!.lamps = lamps;
       }
     }
     this.subwayEntrance(HALF_X - 1.7, 4);
@@ -405,5 +432,5 @@ export function createBlock(seed: number) {
   // Props need to find the drawn copy that belongs to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build()] as const));
   group.add(...looseMeshes.values());
-  return { group, solids: b.solids, props: b.props, looseMeshes };
+  return { group, solids: b.solids, props: b.props, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)! };
 }

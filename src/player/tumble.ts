@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
-import { PLAYER, SOLID, THIN, VEHICLE } from '../world/solids';
+import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
 
 export const LYING = 0.28; // height of the body's middle when flat on the ground
 const LONGEST = 6; // seconds, in case something keeps nudging the player
@@ -23,7 +23,7 @@ export class Tumble {
     );
     world.createCollider(
       RAPIER.ColliderDesc.capsule(0.5, LYING).setMass(75).setFriction(0.8).setRestitution(0.15)
-        .setCollisionGroups(groups(PLAYER, SOLID | THIN | VEHICLE)),
+        .setCollisionGroups(groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC)),
       this.body,
     );
   }

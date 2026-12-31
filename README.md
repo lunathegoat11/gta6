@@ -9,7 +9,7 @@ npm run dev
 ```
 
 Then open the address it prints. `npm run build` makes the production version in `dist/`, and
-`npm test` runs the physics tests.
+`npm test` runs the physics and traffic tests.
 
 ## Controls
 
@@ -19,6 +19,6 @@ Then open the address it prints. `npm run build` makes the production version in
 | Space | jump | handbrake |
 | E | get in | get out, or bail out if the car is moving |
 | R | | repair the car and put it back on its wheels |
-| T | reset the street and the car | reset the street |
+| T | reset the street, wrecks and the car | reset the street and wrecks |
 | F | fly camera | fly camera |
 | H | show or hide help | show or hide help |

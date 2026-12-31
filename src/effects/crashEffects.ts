@@ -38,7 +38,7 @@ export class CrashEffects {
   }
 
   /** The car hit something. ground is the road height there. */
-  hit(impact: Impact, car: Car, ground: number): void {
+  hit(impact: Omit<Impact, 'spread'>, car: { velocity: Vector3 }, ground: number): void {
     const { point, direction, strength } = impact;
     const power = Math.min(1, strength / 22);
     const count = Math.round(4 + power * 46);

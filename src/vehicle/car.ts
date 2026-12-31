@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
-import { PLAYER, SOLID, THIN, VEHICLE } from '../world/solids';
+import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
 
 /** Handling numbers, gathered in one place for tuning. Metres, kilograms, seconds. */
 export const TUNING = {
@@ -129,7 +129,7 @@ export class Car {
         .setCanSleep(false)
         .setCcdEnabled(true), // stops it passing through walls at speed
     );
-    const touches = groups(VEHICLE, SOLID | THIN | PLAYER | VEHICLE);
+    const touches = groups(VEHICLE, SOLID | THIN | PLAYER | VEHICLE | TRAFFIC);
     const shell = (hx: number, hy: number, hz: number, y: number, dz: number) =>
       world.createCollider(
         RAPIER.ColliderDesc.roundCuboid(hx - 0.08, hy - 0.08, hz - 0.08, 0.08)
@@ -232,7 +232,7 @@ export class Car {
       if (Math.abs(turn) > T.spinLimit) turn = MathUtils.damp(turn, Math.sign(turn) * T.spinLimit, 8, TICK);
       this.body.setAngvel({ x: spin.x, y: turn, z: spin.z }, true);
     }
-    this.vehicle.updateVehicle(TICK, undefined, groups(VEHICLE, SOLID | VEHICLE), (c) => c.parent()?.handle !== this.body.handle);
+    this.vehicle.updateVehicle(TICK, undefined, groups(VEHICLE, SOLID | VEHICLE | TRAFFIC), (c) => c.parent()?.handle !== this.body.handle);
     if (this.slide > 0) this.scrub();
     this.beforeStep.copy(this.body.linvel() as Vector3);
   }
@@ -424,7 +424,7 @@ export class Car {
       );
       const blocked = this.world.intersectionWithShape(
         { x: spot.x, y: spot.y + centreHeight, z: spot.z }, { x: 0, y: 0, z: 0, w: 1 }, shape,
-        undefined, groups(PLAYER, SOLID | THIN | VEHICLE),
+        undefined, groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC),
       );
       if (!wall && !blocked) return spot;
     }

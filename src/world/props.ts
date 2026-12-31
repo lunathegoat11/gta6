@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DynamicDrawUsage, Matrix4, Quaternion, Vector3, type InstancedMesh } from 'three';
 import { TICK, colliderFor, groups } from '../core/physics';
+import type { Light } from '../traffic/signals';
 import { HALF_LENGTH, HALF_WIDTH, type Car } from '../vehicle/car';
 import { Random } from './random';
 import type { ShapeBatch } from './shapeBatch';
@@ -8,11 +9,16 @@ import { VEHICLE, type Solid } from './solids';
 
 export type PropKind = 'lamp' | 'signal' | 'hydrant' | 'can' | 'bag' | 'car';
 
+/** One light on a signal pole: its number in the batch of lamps, and who it is for. */
+export interface SignalLamp { index: number; light: Light; avenue: boolean }
+
 /** One movable thing as the city builder describes it. y is its underside. */
 export interface PropPlan {
   kind: PropKind;
   x: number; y: number; z: number;
   solids: Solid[];
+  /** Traffic signals only. */
+  lamps?: SignalLamp[];
   /** Which copies in which batches draw it. */
   parts: { batch: ShapeBatch; from: number; to: number }[];
 }
@@ -53,7 +59,9 @@ export interface Knock {
   broke: boolean;
 }
 
-class Prop {
+export interface Footprint { x: number; z: number; r: number }
+
+export class Prop {
   readonly body: RAPIER.RigidBody;
   readonly home: Vector3;
   readonly rule: Rule;
@@ -110,6 +118,8 @@ class Prop {
  * and their drawing data is left alone.
  */
 export class Props {
+  private outlines = new Map<Prop, Footprint[]>();
+  private flat: Footprint[] = [];
   /** Emptied at the start of each tick. */
   readonly knocks: Knock[] = [];
   /** True while something has moved since the shadows were last drawn. */
@@ -234,6 +244,34 @@ export class Props {
     });
   }
 
+  /** Circles on the ground covering everything a car can't drive over: parked cars and fallen poles. */
+  footprints(): readonly Footprint[] {
+    // Only what moved needs working out again.
+    for (const p of this.moving) this.outline(p);
+    if (this.outlines.size === 0) for (const p of this.all) this.outline(p);
+    this.flat.length = 0;
+    for (const circles of this.outlines.values()) this.flat.push(...circles);
+    return this.flat;
+  }
+
+  private outline(p: Prop): void {
+    if (p.rule.thrown) return;
+    const circles: Footprint[] = [];
+    if (p.plan.kind === 'car') {
+      const alongX = p.plan.solids[0]!.w > p.plan.solids[0]!.d;
+      for (const f of [-1.35, 0, 1.35]) {
+        this.at.set(alongX ? f : 0, 0, alongX ? 0 : f).applyQuaternion(p.rotation).add(p.position);
+        circles.push({ x: this.at.x, z: this.at.z, r: 0.92 });
+      }
+    } else if (!p.anchored) {
+      for (let y = 0; y <= 7.5; y += 1.25) {
+        this.at.set(0, y, 0).applyQuaternion(p.rotation).add(p.position);
+        if (this.at.y < 1.6) circles.push({ x: this.at.x, z: this.at.z, r: 0.25 });
+      }
+    }
+    this.outlines.set(p, circles);
+  }
+
   /** Moves the drawn copies. blend is how far this frame is between two physics ticks. */
   draw(blend: number): void {
     if (this.moving.size === 0) return;
@@ -274,6 +312,7 @@ export class Props {
       this.turn.copy(p.rotation);
       this.place(p);
       this.moving.delete(p);
+      this.outline(p);
     }
     this.shadowsStale = true;
   }

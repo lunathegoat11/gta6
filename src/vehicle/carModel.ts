@@ -1,44 +1,18 @@
 import {
-  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, Group, MathUtils, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry,
+  BoxGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF_LENGTH, RIDE, WHEELS, WHEEL_RADIUS, type Car, type Impact } from './car';
 import { Dents } from './dents';
+import { slab as piece, softRectangle, wheelShape } from './shapes';
 
 const BODY = 0xb23a2e;
 const STRIPE = 0xeee3cc;
 const GLASS = 0x1b242c;
 const TRIM = 0x24262a;
 
-function paint(geometry: BufferGeometry, color: number): BufferGeometry {
-  const c = new Color(color);
-  const count = geometry.getAttribute('position').count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) c.toArray(colors, i * 3);
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
-  return geometry;
-}
-
-/** A box whose top can be narrower than its base: front and back are how far each end leans in. */
-function slab(
-  color: number, w: number, h: number, d: number, y: number, z: number,
-  { front = 0, back = 0, sides = 0 } = {}, x = 0,
-): BufferGeometry {
-  // Cut into pieces of about 25 cm, so dents have something to bend.
-  const pieces = (size: number) => Math.max(1, Math.round(size / 0.25));
-  const g = new BoxGeometry(w, h, d, pieces(w), pieces(h), pieces(d));
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    // Full lean at the top edge, none at the bottom, in proportion to how far out the point is.
-    const up = p.getY(i) / h + 0.5;
-    const along = p.getZ(i) / d;
-    p.setZ(i, p.getZ(i) - 2 * Math.abs(along) * (along > 0 ? front : -back) * up);
-    p.setX(i, p.getX(i) - 2 * (p.getX(i) / w) * sides * up);
-  }
-  g.computeVertexNormals();
-  return paint(g.translate(x, y, z), color);
-}
+// Cut into pieces of about 25 cm, so dents have something to bend.
+const slab = (...[color, w, h, d, y, z, lean, x]: Parameters<typeof piece>) => piece(color, w, h, d, y, z, lean, x, 0.25);
 
 /** An invented two-door, faced along +z. Heights are measured from the body's origin. */
 export class CarModel {
@@ -83,11 +57,7 @@ export class CarModel {
     this.shell.add(paintwork, lamps);
     this.root.add(this.shell);
 
-    const tire = mergeGeometries([
-      paint(new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.24, 16), 0x17181a),
-      paint(new CylinderGeometry(0.2, 0.2, 0.26, 8), 0xa9adb1),
-      paint(new BoxGeometry(0.34, 0.27, 0.07), 0x5e6266), // spoke, so you can see it turn
-    ]).rotateZ(Math.PI / 2);
+    const tire = wheelShape(WHEEL_RADIUS);
     const rubber = new MeshLambertMaterial({ vertexColors: true });
     for (const w of WHEELS) {
       const hub = new Group();
@@ -146,14 +116,4 @@ export class CarModel {
     this.shadow.position.set(at.x, ground + 0.03, at.z);
     (this.shadow.material as MeshBasicMaterial).opacity = 0.75 / (1 + Math.max(0, at.y - ground - RIDE) * 1.5);
   }
-}
-
-function softRectangle(): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.filter = 'blur(7px)';
-  ctx.fillRect(13, 13, 38, 102);
-  return new CanvasTexture(canvas);
 }
