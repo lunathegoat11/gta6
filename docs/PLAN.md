@@ -29,12 +29,12 @@ original characters, businesses and missions.
 
 1. **Block and fly camera.** (built) 18+ screen, one block, FPS counter, fly camera.
    *Done when:* you can fly around the block at 60 FPS.
-2. **Walking.** (built, awaiting approval) Rapier added. Capsule character, follow camera, curbs, building collisions, jump.
+2. **Walking.** (built) Rapier added. Capsule character, follow camera, curbs, building collisions, jump.
    *Done when:* you can circle the block without snagging or seeing through walls.
 
 ## Phase B: driving
 
-3. **One car.** Rapier raycast vehicle, body lean, handbrake, chase camera, enter and exit.
+3. **One car.** (built, awaiting approval) Rapier raycast vehicle, body lean, handbrake, chase camera, enter and exit.
    Gets as many tuning rounds as it needs.
    *Done when:* driving in circles is fun with nothing else to do.
 4. **Crashes.** Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.

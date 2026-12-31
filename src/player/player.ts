@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
-import { PLAYER, SOLID, THIN } from '../world/solids';
+import { PLAYER, SOLID, THIN, VEHICLE } from '../world/solids';
 
 export const RADIUS = 0.3;
 export const HEIGHT = 1.78;
@@ -11,6 +11,7 @@ const JUMP_SPEED = 6.4; // about 1.1 m high: enough to hop onto a car hood
 const COYOTE = 0.1; // seconds you can still jump after leaving an edge
 const BUFFER = 0.12; // seconds a jump pressed too early is remembered
 const EDGE = 210;
+const OBSTACLES = groups(PLAYER, SOLID | THIN | VEHICLE);
 const STEP_DOWN = 0.3; // drops up to this high are walked down, not fallen
 const FOOT_INSET = 0.03; // keeps the ground check from brushing walls
 const SKIN = 0.02; // gap Rapier keeps around the capsule
@@ -45,7 +46,7 @@ export class Player {
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + this.centre, spawn.z),
     );
     this.collider = world.createCollider(
-      RAPIER.ColliderDesc.capsule(HEIGHT / 2 - RADIUS, RADIUS).setCollisionGroups(groups(PLAYER, SOLID | THIN)),
+      RAPIER.ColliderDesc.capsule(HEIGHT / 2 - RADIUS, RADIUS).setCollisionGroups(OBSTACLES),
       this.body,
     );
     this.controller = world.createCharacterController(SKIN);
@@ -53,6 +54,31 @@ export class Player {
     this.controller.setMaxSlopeClimbAngle(MathUtils.degToRad(50));
     this.feet.copy(spawn);
     this.previous.copy(spawn);
+  }
+
+  /** Shape and centre height, for checking whether the player fits somewhere. */
+  get shape(): RAPIER.Shape {
+    return this.collider.shape;
+  }
+  get centreHeight(): number {
+    return this.centre;
+  }
+
+  /** Removes the player from the street while they sit in a car. */
+  hide(): void {
+    this.body.setEnabled(false);
+  }
+
+  /** Puts the player on their feet at a new place. */
+  placeAt(feet: Vector3): void {
+    this.feet.copy(feet);
+    this.previous.copy(feet);
+    this.velocity.set(0, 0, 0);
+    this.actual.set(0, 0);
+    this.grounded = false;
+    this.jumpWanted = 0;
+    this.body.setEnabled(true);
+    this.body.setTranslation({ x: feet.x, y: feet.y + this.centre, z: feet.z }, true);
   }
 
   jump(): void {
@@ -87,7 +113,7 @@ export class Player {
     // Asked to move by nothing, Rapier's step-up launches the player, so don't ask.
     let moved: { x: number; y: number; z: number } = wanted;
     if (wanted.x || wanted.y || wanted.z) {
-      this.controller.computeColliderMovement(this.collider, wanted, undefined, groups(PLAYER, SOLID | THIN));
+      this.controller.computeColliderMovement(this.collider, wanted, undefined, OBSTACLES);
       moved = this.controller.computedMovement();
     }
     if (v.y > 0 && moved.y < wanted.y * 0.5) v.y = 0; // bumped its head
@@ -111,7 +137,7 @@ export class Player {
     const { x, y, z } = this.feet;
     const hit = this.world.castShape(
       { x, y: y + SKIN + RADIUS, z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: -1, z: 0 }, this.foot,
-      0, reach + SKIN + FOOT_INSET, true, undefined, groups(PLAYER, SOLID | THIN), this.collider,
+      0, reach + SKIN + FOOT_INSET, true, undefined, OBSTACLES, this.collider,
     );
     if (!hit) return false;
     this.feet.y -= Math.max(0, hit.time_of_impact - SKIN - FOOT_INSET);

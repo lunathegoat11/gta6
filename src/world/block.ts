@@ -1,6 +1,6 @@
 import {
   BoxGeometry, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry,
-  MeshLambertMaterial, PlaneGeometry,
+  Mesh, MeshLambertMaterial, PlaneGeometry,
 } from 'three';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import { Random } from './random';
@@ -58,7 +58,6 @@ class BlockBuilder {
   }
 
   ground(): void {
-    this.paint.stand(0, -1, 0, 1000, 1, 1000, 0x3a3c40);
     // The middle slab is our block. The others are empty lots for later steps.
     for (let i = -3; i <= 3; i++) {
       for (let j = -6; j <= 6; j++) {
@@ -319,6 +318,19 @@ class BlockBuilder {
   }
 }
 
+/**
+ * The road surface. It is tiled and drawn slightly further back than it really is,
+ * because one huge flat box hides lane paint that sits 2 cm above it.
+ */
+function createRoad(): Mesh {
+  const road = new Mesh(
+    new PlaneGeometry(1000, 1000, 25, 25).rotateX(-Math.PI / 2),
+    new MeshLambertMaterial({ color: 0x3a3c40, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
+  );
+  road.receiveShadow = true;
+  return road;
+}
+
 /** Places everything without touching the page, so collision can be tested outside a browser. */
 export function layOutBlock(seed: number): BlockBuilder {
   const b = new BlockBuilder(new Random(seed));
@@ -333,6 +345,6 @@ export function layOutBlock(seed: number): BlockBuilder {
 export function createBlock(seed: number): { group: Group; solids: Solid[] } {
   const b = layOutBlock(seed);
   const group = new Group();
-  group.add(...[b.boxes, b.paint, b.glass, b.cylinders, b.cones, b.blobs].map((s) => s.build()), b.signs.build());
+  group.add(createRoad(), ...[b.boxes, b.paint, b.glass, b.cylinders, b.cones, b.blobs].map((s) => s.build()), b.signs.build());
   return { group, solids: b.solids };
 }

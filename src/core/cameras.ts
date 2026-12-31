@@ -1,11 +1,25 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, MathUtils, Vector2, Vector3, type PerspectiveCamera } from 'three';
-import { CAMERA_ONLY, SOLID } from '../world/solids';
+import type { Car } from '../vehicle/car';
+import { CAMERA_ONLY, SOLID, VEHICLE } from '../world/solids';
 import type { Input } from './input';
 import { groups } from './physics';
 
 const SENSITIVITY = 0.0022;
 const LENS = 0.25; // clearance kept from walls, larger than the near plane's corners
+
+const ball = new RAPIER.Ball(LENS);
+
+/** How far the camera can back away from a point before touching something. */
+function clearDistance(
+  world: RAPIER.World, from: Vector3, back: Vector3, wanted: number, ignore?: RAPIER.RigidBody,
+): number {
+  const hit = world.castShape(
+    from, { x: 0, y: 0, z: 0, w: 1 }, back, ball, 0, wanted, true,
+    undefined, groups(0xffff, SOLID | CAMERA_ONLY | VEHICLE), undefined, ignore,
+  );
+  return hit ? Math.max(0.05, hit.time_of_impact - 0.02) : wanted;
+}
 
 /** Orbits the player and moves closer when something is in the way. */
 export class FollowCamera {
@@ -17,10 +31,18 @@ export class FollowCamera {
   private delta = new Vector2();
   private look = new Euler(0, 0, 0, 'YXZ');
   private back = new Vector3();
-  private ball = new RAPIER.Ball(LENS);
+  private pivot = new Vector3();
 
   constructor(private camera: PerspectiveCamera, private world: RAPIER.World, yaw: number) {
     this.yaw = yaw;
+  }
+
+  /** Start again behind someone, for example after they get out of a car. */
+  reset(yaw: number): void {
+    this.yaw = yaw;
+    this.pitch = -0.17;
+    this.pivotY = null;
+    this.distance = this.wanted;
   }
 
   /** Call before moving the player, so movement uses this frame's view direction. */
@@ -41,18 +63,76 @@ export class FollowCamera {
     this.look.set(this.pitch, this.yaw, 0);
     this.camera.quaternion.setFromEuler(this.look);
     this.back.set(0, 0, 1).applyQuaternion(this.camera.quaternion);
-    const pivot = { x: feet.x, y: this.pivotY, z: feet.z };
+    this.pivot.set(feet.x, this.pivotY, feet.z);
 
-    const hit = this.world.castShape(
-      pivot, { x: 0, y: 0, z: 0, w: 1 }, this.back, this.ball, 0, this.wanted, true,
-      undefined, groups(0xffff, SOLID | CAMERA_ONLY),
-    );
-    const free = hit ? Math.max(0.05, hit.time_of_impact - 0.02) : this.wanted;
+    const free = clearDistance(this.world, this.pivot, this.back, this.wanted);
     // Pull in at once so walls never cross the view; ease back out.
     this.distance = free < this.distance ? free : MathUtils.damp(this.distance, free, 6, dt);
-    this.camera.position.copy(this.back).multiplyScalar(this.distance).add(pivot as Vector3);
+    this.camera.position.copy(this.back).multiplyScalar(this.distance).add(this.pivot);
     return this.distance;
   }
+}
+
+const DRIVE_PITCH = -0.2;
+
+/** Trails the car, swings wide in slides and returns behind it when the mouse is left alone. */
+export class ChaseCamera {
+  private yaw = 0;
+  private lookYaw = 0;
+  private pitch = DRIVE_PITCH;
+  private wanted = 6.4;
+  private distance = 6.4;
+  private idle = 10;
+  private delta = new Vector2();
+  private look = new Euler(0, 0, 0, 'YXZ');
+  private back = new Vector3();
+  private pivot = new Vector3();
+  /** Field of view widens with speed. */
+  fov = 62;
+
+  constructor(private camera: PerspectiveCamera, private world: RAPIER.World) {}
+
+  start(car: Car): void {
+    this.yaw = car.heading + Math.PI;
+    this.lookYaw = 0;
+    this.pitch = DRIVE_PITCH;
+    this.distance = 3;
+    this.fov = 62;
+  }
+
+  follow(car: Car, at: Vector3, input: Input, dt: number): void {
+    input.takeLook(this.delta);
+    this.idle = this.delta.lengthSq() > 0 ? 0 : this.idle + dt;
+    this.lookYaw -= this.delta.x * SENSITIVITY;
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SENSITIVITY, -1.2, 0.25);
+    this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 4.5, 12);
+
+    // Follow partly where the car is going, partly where it points, so drifts show the car's side.
+    const speed = Math.hypot(car.velocity.x, car.velocity.z);
+    let target = car.heading;
+    if (car.speed > 4) target += wrap(Math.atan2(car.velocity.x, car.velocity.z) - car.heading) * 0.5;
+    this.yaw += wrap(target + Math.PI - this.yaw) * (1 - Math.exp(-(3 + speed * 0.12) * dt));
+    if (this.idle > 1.2 && speed > 2) {
+      const ease = 1 - Math.exp(-3 * dt);
+      this.lookYaw -= wrap(this.lookYaw) * ease;
+      this.pitch += (DRIVE_PITCH - this.pitch) * ease;
+    }
+
+    this.look.set(this.pitch, this.yaw + this.lookYaw, 0);
+    this.camera.quaternion.setFromEuler(this.look);
+    this.back.set(0, 0, 1).applyQuaternion(this.camera.quaternion);
+    this.pivot.copy(at).setY(at.y + 0.95);
+    const rush = Math.min(1, speed / 35);
+    const free = clearDistance(this.world, this.pivot, this.back, this.wanted + rush * 1.4, car.body);
+    this.distance = free < this.distance ? free : MathUtils.damp(this.distance, free, 5, dt);
+    this.camera.position.copy(this.back).multiplyScalar(this.distance).add(this.pivot);
+    this.fov = MathUtils.damp(this.fov, 62 + rush * 14, 4, dt);
+  }
+}
+
+/** Shortest way around the circle. */
+function wrap(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 /** Free camera for looking around the city while building it. */
