@@ -30,6 +30,37 @@ export class Person {
   }
 }
 
+/** Picks the clearest way that leads away from whatever frightened someone. */
+export function pickWay(world: RAPIER.World, p: Person, threat: Vector3): void {
+  const { feet } = p.body;
+  if (threat.distanceTo(feet) < 45) p.fear.copy(threat);
+  const ax = feet.x - p.fear.x;
+  const az = feet.z - p.fear.z;
+  const far = Math.hypot(ax, az) || 1;
+  let best = -Infinity;
+  let bestX = 0;
+  let bestZ = 0;
+  const origin = { x: feet.x, y: feet.y + 0.5, z: feet.z };
+  for (let i = 0; i < DIRECTIONS; i++) {
+    const angle = (i / DIRECTIONS) * Math.PI * 2;
+    const x = Math.sin(angle);
+    const z = Math.cos(angle);
+    const hit = world.castRay(
+      new RAPIER.Ray(origin, { x, y: 0, z }), FEELER, true, undefined, groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC),
+    );
+    const room = hit ? hit.timeOfImpact / FEELER : 1;
+    // Holding a course is worth something, or they would dither between two equal ways.
+    const score = (x * ax + z * az) / far + (x * p.command.x + z * p.command.z) * 0.5 - (1 - room) * 2.4;
+    if (score <= best) continue;
+    best = score;
+    bestX = x;
+    bestZ = z;
+  }
+  p.command.x = bestX;
+  p.command.z = bestZ;
+  p.command.run = far < 40;
+}
+
 /** Drivers who have left their cars, dragged out or climbing out of a wreck. */
 export class People {
   readonly all: Person[];
@@ -87,40 +118,9 @@ export class People {
         if (runner) body.struck(runner);
         else this.traffic.walkers.push(body);
       }
-      if (body.posture === 'up' && (this.ticks + i) % THINK_EVERY === 0) this.think(p, threat);
+      if (body.posture === 'up' && (this.ticks + i) % THINK_EVERY === 0) pickWay(this.world, p, threat);
       body.tick(p.command);
     });
-  }
-
-  /** Picks the clearest way that leads away from whatever frightened them. */
-  private think(p: Person, threat: Vector3): void {
-    const { feet } = p.body;
-    if (threat.distanceTo(feet) < 45) p.fear.copy(threat);
-    const ax = feet.x - p.fear.x;
-    const az = feet.z - p.fear.z;
-    const far = Math.hypot(ax, az) || 1;
-    let best = -Infinity;
-    let bestX = 0;
-    let bestZ = 0;
-    const origin = { x: feet.x, y: feet.y + 0.5, z: feet.z };
-    for (let i = 0; i < DIRECTIONS; i++) {
-      const angle = (i / DIRECTIONS) * Math.PI * 2;
-      const x = Math.sin(angle);
-      const z = Math.cos(angle);
-      const hit = this.world.castRay(
-        new RAPIER.Ray(origin, { x, y: 0, z }), FEELER, true, undefined, groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC),
-      );
-      const room = hit ? hit.timeOfImpact / FEELER : 1;
-      // Holding a course is worth something, or they would dither between two equal ways.
-      const score = (x * ax + z * az) / far + (x * p.command.x + z * p.command.z) * 0.5 - (1 - room) * 2.4;
-      if (score <= best) continue;
-      best = score;
-      bestX = x;
-      bestZ = z;
-    }
-    p.command.x = bestX;
-    p.command.z = bestZ;
-    p.command.run = far < 40;
   }
 
   /** Takes people away once they are far off and out of sight. */

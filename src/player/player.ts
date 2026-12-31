@@ -96,6 +96,11 @@ export class Player {
     this.body.setEnabled(false);
   }
 
+  /** Puts the player back on the street after hide(). */
+  show(): void {
+    this.body.setEnabled(true);
+  }
+
   /** Puts the player on their feet at a new place. */
   placeAt(feet: Vector3): void {
     this.feet.copy(feet);

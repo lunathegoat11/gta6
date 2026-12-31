@@ -59,7 +59,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const garage = new Garage(streetReflection(renderer));
   const figure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
   /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
-  const crowd = people.all.map(() => new Map<object, Figure>());
+  const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure>());
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
@@ -230,8 +230,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (!sim.driving) drawPerson(figure, player, blend, dt);
     figure.shadow.visible = !sim.driving;
-    people.all.forEach((p, i) => {
-      const looks = crowd[i]!;
+    [...people.all, ...sim.crowd.all].forEach((p, i) => {
+      const looks = looksOf[i]!;
       for (const f of looks.values()) f.root.visible = f.shadow.visible = false;
       if (!p.active) return;
       const look = strangerLook(p.face);

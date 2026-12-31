@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
+import { Crowd } from './people/crowd';
 import { People } from './people/people';
 import { Player, type Command } from './player/player';
 import { Traffic, type ParkedPlan } from './traffic/traffic';
@@ -9,6 +10,7 @@ import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
 import type { Ride } from './vehicle/ride';
 import { Props, type PropPlan } from './world/props';
+import { Random } from './world/random';
 import type { ShapeBatch } from './world/shapeBatch';
 
 const DOOR_REACH = 1.9; // how close to a car's side you must be to get in
@@ -30,6 +32,8 @@ export class Simulation {
   readonly car: Car;
   readonly traffic: Traffic;
   readonly people: People;
+  /** Pedestrians who only walk about and run from traffic. */
+  readonly crowd: Crowd;
   driving = false;
   /** Explosions this tick, at road level. */
   readonly blasts: { at: Vector3; ride: Ride }[] = [];
@@ -50,6 +54,7 @@ export class Simulation {
     this.own = this.car.ride;
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked);
     this.people = new People(world, this.traffic, this.car);
+    this.crowd = new Crowd(world, this.traffic, 10, new Random(4242), this.player.feet);
   }
 
   /** The car whose door the player can reach, or null. */
@@ -156,6 +161,7 @@ export class Simulation {
     const { car, player, place } = this;
     this.theft = null;
     this.people.reset();
+    this.crowd.reset(this.player.feet);
     if (!this.driving && Math.hypot(player.feet.x - place.car.x, player.feet.z - place.car.z) > 3) {
       const old = this.traffic.cars.find((c) => c.ride === this.own);
       if (old) this.swapWith(old);
@@ -179,6 +185,7 @@ export class Simulation {
     props.tick(car);
     traffic.tick(this.driving);
     people.tick(this.driving ? car.position : player.feet);
+    this.crowd.tick(this.driving ? car.position : player.feet);
     if (!this.driving && player.posture !== 'down' && player.posture !== 'out') {
       const runner = traffic.hitting(player);
       if (runner) {
@@ -228,7 +235,7 @@ export class Simulation {
       if (force > 0) c.blast(this.push, force * 0.75);
     }
     props.blast(at, BLAST);
-    const everyone = people.all.filter((p) => p.active).map((p) => p.body);
+    const everyone = [...people.all, ...this.crowd.all].filter((p) => p.active).map((p) => p.body);
     if (!this.driving) everyone.push(player);
     for (const p of everyone) {
       if (p.posture === 'down' || p.posture === 'out') continue;
