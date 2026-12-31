@@ -27,9 +27,9 @@ original characters, businesses and missions.
 
 ## Phase A: a place to stand
 
-1. **Block and fly camera.** 18+ screen, one block, FPS counter, fly camera.
+1. **Block and fly camera.** (built) 18+ screen, one block, FPS counter, fly camera.
    *Done when:* you can fly around the block at 60 FPS.
-2. **Walking.** Rapier added. Capsule character, follow camera, curbs, building collisions, jump.
+2. **Walking.** (built, awaiting approval) Rapier added. Capsule character, follow camera, curbs, building collisions, jump.
    *Done when:* you can circle the block without snagging or seeing through walls.
 
 ## Phase B: driving

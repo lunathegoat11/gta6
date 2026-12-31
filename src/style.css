@@ -32,6 +32,6 @@ canvas { display: block; touch-action: none; cursor: grab; }
 .fps[data-level='ok'] b { color: #7ddb8a; }
 .fps[data-level='low'] b { color: #f2b632; }
 .fps[data-level='bad'] b { color: #ff7a6b; }
-.help { bottom: 12px; max-width: calc(100vw - 24px); }
+.help { bottom: 12px; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; gap: 0 16px; }
 .help kbd { font: inherit; font-weight: 700; color: #f2b632; }
 .help[hidden] { display: none; }

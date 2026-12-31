@@ -8,4 +8,5 @@ npm install
 npm run dev
 ```
 
-Then open the address it prints. `npm run build` makes the production version in `dist/`.
+Then open the address it prints. `npm run build` makes the production version in `dist/`, and
+`npm test` runs the collision tests.

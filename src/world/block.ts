@@ -2,6 +2,7 @@ import {
   BoxGeometry, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry,
   MeshLambertMaterial, PlaneGeometry,
 } from 'three';
+import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
 import { SignBatch } from './signs';
@@ -41,15 +42,27 @@ class BlockBuilder {
   cones = new ShapeBatch(new ConeGeometry(0.5, 1, 12), lambert());
   blobs = new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true));
   signs = new SignBatch();
+  solids: Solid[] = [];
   nextShop = 0;
 
   constructor(private rnd: Random) {}
+
+  /** Adds an invisible collision box standing on y = base. */
+  private block(x: number, base: number, z: number, w: number, h: number, d: number, layer = SOLID): void {
+    this.solids.push({ shape: 'box', x, y: base + h / 2, z, w, h, d, layer });
+  }
+
+  /** Collision for a post. Posts stop the player but not the camera, which would jump at each one. */
+  private post(x: number, base: number, z: number, diameter: number, h: number): void {
+    this.solids.push({ shape: 'cylinder', x, y: base + h / 2, z, w: diameter, h, d: diameter, layer: THIN });
+  }
 
   ground(): void {
     this.paint.stand(0, -1, 0, 1000, 1, 1000, 0x3a3c40);
     // The middle slab is our block. The others are empty lots for later steps.
     for (let i = -3; i <= 3; i++) {
       for (let j = -6; j <= 6; j++) {
+        this.block(i * (BLOCK_X + AVENUE), 0, j * (BLOCK_Z + STREET), BLOCK_X, CURB, BLOCK_Z);
         this.paint.stand(
           i * (BLOCK_X + AVENUE), 0, j * (BLOCK_Z + STREET),
           BLOCK_X, CURB, BLOCK_Z, i || j ? 0x7f807c : 0x9b9a94,
@@ -117,8 +130,10 @@ class BlockBuilder {
 
     if (rnd.chance(0.7)) {
       const [ax, az] = out(0.75);
-      this.boxes.add(ax, 2.95, az, width - 1, 0.08, 1.5, rnd.pick([0x8b2f2a, 0x1f5a3c, 0x2f4b6e, 0xd8cfb8]), {
-        y: yaw, x: 0.35,
+      const tilt = { y: yaw, x: 0.35 };
+      this.boxes.add(ax, 2.95, az, width - 1, 0.08, 1.5, rnd.pick([0x8b2f2a, 0x1f5a3c, 0x2f4b6e, 0xd8cfb8]), tilt);
+      this.solids.push({
+        shape: 'box', x: ax, y: 2.95, z: az, w: width - 1, h: 0.08, d: 1.5, turn: tilt, layer: CAMERA_ONLY,
       });
     }
   }
@@ -159,6 +174,7 @@ class BlockBuilder {
     const top = SHOP + floors * FLOOR;
 
     this.boxes.stand(x, 0, z, width, top, ROW_DEPTH, color);
+    this.block(x, 0, z, width, top, ROW_DEPTH);
     this.boxes.stand(x, 0, front + side * 0.02, width - 0.02, SHOP - 0.15, 0.1, rnd.pick([0x3b3f45, 0x5a4a3c, 0x6b6a64]));
     this.boxes.stand(x, top, front + side * 0.15, width, 0.7, 0.9, 0x5e564c); // cornice
     this.boxes.stand(x, top, back - side * -0.15, width, 0.5, 0.3, color);
@@ -207,6 +223,7 @@ class BlockBuilder {
     }
     // Rear yards: a fence down the middle.
     this.boxes.stand(0, CURB, 0, 2 * half - 4, 2, 0.12, 0x6b5a48);
+    this.block(0, CURB, 0, 2 * half - 4, 2, 0.12);
   }
 
   streetFurniture(): void {
@@ -216,17 +233,23 @@ class BlockBuilder {
       const curb = side * (HALF_Z - 0.8);
       for (let x = -56; x <= 56; x += 28) {
         this.cylinders.stand(x, CURB, curb, 0.18, 7.5, 0.18, metal);
+        this.post(x, CURB, curb, 0.18, 7.5);
         this.boxes.stand(x, 7.5, curb + side * 1.1, 0.12, 0.12, 2.4, metal);
         this.boxes.stand(x, 7.35, curb + side * 2.2, 0.3, 0.14, 0.8, 0xe8e2c8);
       }
       for (let x = -46; x <= 50; x += 12) {
-        const height = rnd.range(3, 4.2);
+        const height = rnd.range(3.8, 4.8);
         const crown = rnd.range(2.8, 3.8);
         this.paint.stand(x, CURB, curb, 1.4, 0.03, 1.4, 0x4a3b2c);
         this.cylinders.stand(x, CURB, curb, 0.24, height, 0.24, 0x55422f);
+        this.post(x, CURB, curb, 0.24, height);
+        this.solids.push({
+          shape: 'ball', x, y: height + 1, z: curb, w: crown * 0.95, h: crown, d: crown, layer: CAMERA_ONLY,
+        });
         this.blobs.add(x, height + 1, curb, crown, crown * 0.95, crown, rnd.pick([0x4f7a3a, 0x5d8742, 0x426b35]));
       }
       this.cylinders.stand(side * 22, CURB, curb, 0.34, 0.75, 0.34, 0xb3332a);
+      this.post(side * 22, CURB, curb, 0.34, 0.85);
       this.blobs.add(side * 22, CURB + 0.78, curb, 0.36, 0.3, 0.36, 0xb3332a);
       for (let i = 0; i < 12; i++) {
         const s = rnd.range(0.6, 0.95);
@@ -238,6 +261,7 @@ class BlockBuilder {
       for (const end of [-1, 1]) {
         const x = end * (HALF_X - 0.7);
         this.cylinders.stand(x, CURB, curb, 0.2, 5.6, 0.2, metal);
+        this.post(x, CURB, curb, 0.2, 5.6);
         this.boxes.stand(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, metal);
         this.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, CAB);
         [0xd0392b, 0xe0a020, 0x37a34a].forEach((c, i) =>
@@ -252,10 +276,12 @@ class BlockBuilder {
     this.paint.stand(x, CURB, z, 1.7, 0.02, 5, 0x0e0f11);
     for (const s of [-1, 1]) {
       this.boxes.stand(x + s * 0.9, CURB, z, 0.1, 1.1, 5, green);
+      this.block(x + s * 0.9, CURB, z, 0.1, 1.1, 5, THIN);
       this.cylinders.stand(x + s * 0.9, CURB, z - 2.5, 0.12, 2.6, 0.12, green);
       this.blobs.add(x + s * 0.9, 2.9, z - 2.5, 0.45, 0.45, 0.45, 0x8fe0a8);
     }
     this.boxes.stand(x, CURB, z + 2.5, 1.9, 1.1, 0.1, green);
+    this.block(x, CURB, z + 2.5, 1.9, 1.1, 0.1, THIN);
   }
 
   /** Parked stand-ins. Cars you can drive arrive in step 3. */
@@ -264,6 +290,9 @@ class BlockBuilder {
     const at = (f: number, s: number): [number, number] => (alongZ ? [x + s, z - f] : [x + f, z + s]);
     this.boxes.stand(x, 0.35, z, 4.5, 0.65, 1.8, color, { y });
     const [cx, cz] = at(-0.25, 0);
+    // Reaches the road, so feet cannot slide under the bumper.
+    this.block(x, 0, z, alongZ ? 1.8 : 4.5, 1, alongZ ? 4.5 : 1.8);
+    this.block(cx, 1, cz, alongZ ? 1.6 : 2.3, 0.58, alongZ ? 2.3 : 1.6);
     this.boxes.stand(cx, 1, cz, 2.3, 0.55, 1.6, 0x1f2830, { y });
     this.boxes.stand(cx, 1.5, cz, 2, 0.08, 1.55, color, { y });
     if (color === CAB) this.boxes.stand(cx, 1.58, cz, 0.3, 0.2, 0.8, 0xf6f1df, { y });
@@ -290,14 +319,20 @@ class BlockBuilder {
   }
 }
 
-export function createBlock(seed: number): Group {
+/** Places everything without touching the page, so collision can be tested outside a browser. */
+export function layOutBlock(seed: number): BlockBuilder {
   const b = new BlockBuilder(new Random(seed));
   b.ground();
   b.roadMarkings();
   b.buildings();
   b.streetFurniture();
   b.parkedCars();
+  return b;
+}
+
+export function createBlock(seed: number): { group: Group; solids: Solid[] } {
+  const b = layOutBlock(seed);
   const group = new Group();
   group.add(...[b.boxes, b.paint, b.glass, b.cylinders, b.cones, b.blobs].map((s) => s.build()), b.signs.build());
-  return group;
+  return { group, solids: b.solids };
 }
