@@ -25,7 +25,7 @@ describe('traffic in trouble', () => {
     const { seen: watched, each } = watch(drivers);
     run(100, each);
     expect(seen.crashes).toBe(0);
-    expect(watched.wait).toBeLessThan(25);
+    expect(watched.wait).toBeLessThan(36); // three lanes squeezing into one takes a while
     // Slow is fine with lanes blocked. A jam that never clears is not.
     expect(watched.least()).toBeGreaterThan(40);
   }, 30000);

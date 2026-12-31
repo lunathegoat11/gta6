@@ -19,6 +19,7 @@ import { SignalLights } from './traffic/signalLights';
 import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
 import { RIDE, type Pedals } from './vehicle/car';
+import { NAMES } from './vehicle/ride';
 import { Garage } from './vehicle/carBody';
 import { CarModel } from './vehicle/carModel';
 import { SkidMarks } from './vehicle/skidMarks';
@@ -50,7 +51,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   scene.environment = look.light;
   scene.backgroundRotation.copy(look.turn);
   scene.environmentRotation.copy(look.turn);
-  scene.environmentIntensity = 1.25;
+  scene.environmentIntensity = 1.9;
   scene.backgroundIntensity = 1.5;
   scene.fog = new Fog(new Color(0xc3cfdc), 90, 620);
 
@@ -133,7 +134,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const followSeat = () => {
     if (sim.driving === wasDriving) return;
     wasDriving = sim.driving;
-    if (sim.driving) chase.start(car);
+    if (sim.driving) {
+      chase.start(car);
+      hud.flash(NAMES[car.ride.kind]);
+    }
     else follow.reset(car.heading + Math.PI);
     if (!flying) hud.setMode(sim.driving ? 'drive' : 'walk');
   };

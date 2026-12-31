@@ -21,7 +21,8 @@ const SHOP_PAINT = [0x18302a, 0x2a1d18, 0x14202e, 0x3a1414, 0x1b1c1f, 0x4a3a22, 
 const AWNING = [0x7a1f1c, 0x17402c, 0x1d3557, 0x2b2b2e, 0xb9a87f];
 /** Tints for the window frames and cornices, which are nearly black to begin with. */
 const TRIM = [[1.2, 1.2, 1.2], [6, 5.4, 4.4], [4.2, 4, 3.6], [2, 3, 2.4], [4.5, 2.6, 1.9]] as const;
-const PAINT = [0x2f4b6e, 0x8b2f2a, 0xcfd2d4, 0x2b2d31, 0x54685a, 0xdedacf];
+const PAINT = [0x1c3554, 0x6e1512, 0xb4b8bc, 0x101214, 0x2c3a33, 0xd8d8d4];
+const PARKED = ['sedan', 'suv', 'coupe', 'sedan', 'sport', 'suv'] as const;
 
 const SIGNAL = 0xc79a1c;
 const cube = () => new BoxGeometry();
@@ -438,7 +439,7 @@ class BlockBuilder {
   /** A parked car, facing along the traffic beside it. */
   car(x: number, z: number, alongZ: boolean, color: number): void {
     const heading = alongZ ? (x > 0 ? Math.PI : 0) : (z > 0 ? 1 : -1) * (Math.PI / 2);
-    const kind = color === TAXI ? 'cab' : this.parked.length % 4 === 1 ? 'coupe' : 'sedan';
+    const kind = color === TAXI ? 'cab' : PARKED[this.parked.length % PARKED.length]!;
     this.parked.push({ x, z, heading, kind, color });
   }
 

@@ -33,7 +33,7 @@ export class CarModel {
       this.hubs.push(hub);
       this.tires.push(mesh);
     }
-    this.lamps = [0, 1].map(() => new Mesh(new BoxGeometry(0.36, 0.12, 0.07), this.tail));
+    this.lamps = [0, 1].map(() => new Mesh(new BoxGeometry(0.26, 0.06, 0.07), this.tail));
     this.shadow = new Mesh(
       new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({ map: softRectangle(), transparent: true, depthWrite: false }),

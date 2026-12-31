@@ -4,7 +4,7 @@ import type { Traffic } from '../traffic/traffic';
 import type { TrafficCar } from '../traffic/trafficCar';
 import { Ride } from '../vehicle/ride';
 
-export const POLICE_BLUE = 0x1d3b7a;
+const WHITE = 0xdfe3e8;
 const MAX_STARS = 3;
 const COOL_AFTER = 30; // seconds with no new crime before the stars are gone
 const NEAREST = 30; // a car this close to the player is not taken: it would be in their face at once
@@ -56,7 +56,7 @@ export class Police {
     while (this.cars.length < wanted) {
       const next = this.nearestFree(at);
       if (!next) break;
-      if (next.ride.color !== POLICE_BLUE) next.refit(new Ride('sedan', POLICE_BLUE, 'stranger', next.ride.face));
+      if (next.ride.kind !== 'police') next.refit(new Ride('police', WHITE, 'stranger', next.ride.face));
       this.cars.push(next);
     }
     for (const car of this.cars) car.pursue(at, 9 + this.stars * 3);
@@ -68,7 +68,7 @@ export class Police {
     for (const car of this.traffic.cars) {
       if (car.state !== 'driving' || car.ride.burning || this.cars.includes(car)) continue;
       // One that is a police car already comes first, so fewer civilians change into one.
-      const d = car.position.distanceTo(at) * (car.ride.color === POLICE_BLUE ? 0.5 : 1);
+      const d = car.position.distanceTo(at) * (car.ride.kind === 'police' ? 0.5 : 1);
       if (d < NEAREST || d > bestDistance) continue;
       bestDistance = d;
       best = car;

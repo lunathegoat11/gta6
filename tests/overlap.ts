@@ -1,10 +1,14 @@
 import type { Vector3 } from 'three';
 
 /** Anything with a car's outline on the road. */
-export interface Outline { position: Vector3; forward: Vector3; halfWidth: number; halfLength: number }
+export interface Outline { position: Vector3; forward: Vector3; halfWidth: number; halfLength: number; /** 1 on its wheels. */ upright?: number }
 
-/** How far two car outlines reach into each other seen from above, in metres. 0 when they are apart. */
+/**
+ * How far two car outlines reach into each other seen from above, in metres. 0 when they are apart, and for cars
+ * that are tipping or rolled: those can lie on top of one another, which from above looks the same.
+ */
 export function overlap(a: Outline, b: Outline): number {
+  if (Math.min(a.upright ?? 1, b.upright ?? 1) < 0.93) return 0;
   const dx = b.position.x - a.position.x;
   const dz = b.position.z - a.position.z;
   if (Math.hypot(dx, dz) > a.halfLength + b.halfLength + 1 || Math.abs(a.position.y - b.position.y) > 1) return 0;

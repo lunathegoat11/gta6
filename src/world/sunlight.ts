@@ -25,7 +25,7 @@ ${chunk.slice(end)}`;
 const AROUND = 48; // metres from the middle of the view that cars and people cast shadows
 
 export class Sunlight {
-  readonly city = new DirectionalLight(0xffd3a0, 6);
+  readonly city = new DirectionalLight(0xffcf98, 5.6);
   private near = new DirectionalLight(0xffffff, 0);
   private casters: Object3D[] = [];
   private stale = true;

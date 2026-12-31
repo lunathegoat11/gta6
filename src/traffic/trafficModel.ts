@@ -112,9 +112,9 @@ export class TrafficModel {
       this.lamps.setMatrixAt(i * LAMPS + n, this.part);
     };
     [1, -1].forEach((s, n) => {
-      put(n, s * tail[0], tail[1], tail[2], 0.34, 0.12, body.broken[n]!);
-      put(2 + n, s * tail[0], tail[1] - 0.12, tail[2], 0.28, 0.06, body.broken[n]!);
-      put(4 + n, s * (nose[0] - 0.12), nose[1] - 0.12, nose[2] + 0.045, 0.26, 0.05, body.broken[2 + n]!);
+      put(n, s * tail[0], tail[1] + 0.02, tail[2], 0.24, 0.05, body.broken[n]!);
+      put(2 + n, s * tail[0], tail[1] - 0.035, tail[2], 0.18, 0.03, body.broken[n]!);
+      put(4 + n, s * nose[0], nose[1] - 0.045, nose[2], 0.18, 0.022, body.broken[2 + n]!);
     });
     const dead = car.ride.burnt;
     const hazards = !dead && (car.state === 'loose' || car.state === 'wrecked');

@@ -1,12 +1,13 @@
-import { BufferAttribute, BufferGeometry, CapsuleGeometry, CylinderGeometry, LatheGeometry, SphereGeometry, Vector2 } from 'three';
+import { BufferAttribute, BufferGeometry, CapsuleGeometry, CylinderGeometry, LatheGeometry, SphereGeometry, TorusGeometry, Vector2 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SIZES, type CarKind } from './ride';
+import { SIZES, WHEEL, type CarKind } from './ride';
 import { paint, slab } from './shapes';
 
 /*
  * Car bodies are lofted: an outline is swept from the back bumper to the front one while its width and
- * height follow curves, the way a boat hull is drawn. Shapes are our own, not any real or game car.
- * The origin is on the road under the middle of the car; it faces +z and its left is +x.
+ * height follow curves, the way a boat hull is drawn. The curves are measured off the real cars' side and
+ * top views. Windows sit flush in a second, smaller hull on top. The origin is on the road under the
+ * middle of the car; it faces +z and its left is +x.
  */
 
 type Curve = [z: number, value: number][];
@@ -16,41 +17,96 @@ interface Design {
   deck: Curve;
   half: Curve;
   sill: Curve;
-  /** Windows and roof, if they are separate from the body. base and top say where they start and end. */
-  cabin?: { base: [number, number, number]; top: [number, number, number]; from: number; to: number };
+  /** How far the corners sweep back from the middle of the front and the back. */
+  bow: [front: number, back: number];
+  /** The part with the windows: where it starts and ends, how wide, at the bottom and at the roof. */
+  cabin: { base: [number, number, number]; top: [number, number, number]; from: number; to: number };
+  /** Side windows, as shares of the cabin's length from back to front. */
+  panes: [number, number][];
+  /** Door gaps along the car. */
+  doors: number[];
+  /** Lamps and grille, in metres across and up. Lamps run from the first x out around the corner. */
+  lamps: { x: number; y: number; h: number; wrap: number };
+  tails: { x: number; y: number; h: number; wrap: number; joined?: boolean };
+  grille: { w: number; y: number; h: number; bars: number; chrome?: boolean };
 }
 
-const DESIGNS: Record<Exclude<CarKind, 'cab'>, Design> = {
-  coupe: {
-    deck: [[-2.15, 0.7], [-2.08, 0.87], [-1.7, 0.95], [-0.9, 0.95], [0.55, 0.92], [1.1, 0.88], [1.75, 0.8], [2.05, 0.73], [2.15, 0.64]],
-    half: [[-2.15, 0.68], [-2, 0.83], [-1.35, 0.9], [-0.3, 0.865], [0.5, 0.865], [1.35, 0.9], [1.9, 0.82], [2.08, 0.75], [2.15, 0.67]],
-    sill: [[-2.15, 0.36], [-1.95, 0.27], [0, 0.2], [1.95, 0.22], [2.15, 0.3]],
-    cabin: { base: [-1.55, 0.78, 0.77], top: [-0.8, -0.02, 0.56], from: 0.9, to: 1.31 },
-  },
+const CROWN_VIC: Design = {
+  deck: [[-2.55, 0.9], [-2.49, 1.02], [-2, 1.06], [-1.25, 1.04], [0.95, 1.0], [1.5, 0.97], [2.2, 0.92], [2.48, 0.86], [2.55, 0.76]],
+  half: [[-2.55, 0.82], [-2.35, 0.91], [-1.5, 0.95], [0, 0.94], [1.5, 0.95], [2.25, 0.91], [2.45, 0.87], [2.55, 0.8]],
+  sill: [[-2.55, 0.44], [-2.3, 0.31], [-1.4, 0.24], [1.5, 0.22], [2.3, 0.25], [2.55, 0.34]],
+  bow: [0.24, 0.14],
+  cabin: { base: [-1.72, 1.12, 0.84], top: [-1.12, 0.22, 0.66], from: 1.0, to: 1.45 },
+  panes: [[0.1, 0.5], [0.535, 0.93]], doors: [-1.12, -0.12, 0.92],
+  lamps: { x: 0.46, y: 0.73, h: 0.17, wrap: 0.3 }, tails: { x: 0.42, y: 0.86, h: 0.17, wrap: 0.26 },
+  grille: { w: 0.42, y: 0.72, h: 0.15, bars: 5, chrome: true },
+};
+
+const DESIGNS: Record<CarKind, Design> = {
+  cab: CROWN_VIC,
+  police: CROWN_VIC,
   sedan: {
-    deck: [[-2.3, 0.72], [-2.22, 0.92], [-1.8, 0.98], [-1, 0.97], [0.8, 0.95], [1.25, 0.92], [1.95, 0.86], [2.2, 0.79], [2.3, 0.7]],
-    half: [[-2.3, 0.72], [-2.15, 0.84], [-1.4, 0.9], [0, 0.88], [1.4, 0.9], [2.05, 0.84], [2.22, 0.78], [2.3, 0.7]],
-    sill: [[-2.3, 0.38], [-2.1, 0.28], [0, 0.22], [2.1, 0.24], [2.3, 0.32]],
-    cabin: { base: [-1.6, 1.02, 0.79], top: [-1.02, 0.22, 0.6], from: 0.94, to: 1.4 },
+    deck: [[-2.42, 0.92], [-2.35, 1.05], [-1.95, 1.09], [-1.2, 1.06], [0.95, 0.99], [1.45, 0.95], [2.02, 0.87], [2.33, 0.77], [2.42, 0.66]],
+    half: [[-2.42, 0.76], [-2.2, 0.87], [-1.5, 0.92], [0, 0.905], [1.42, 0.92], [2.1, 0.87], [2.32, 0.8], [2.42, 0.72]],
+    sill: [[-2.42, 0.42], [-2.2, 0.3], [-1.4, 0.22], [1.5, 0.2], [2.2, 0.22], [2.42, 0.3]],
+    bow: [0.4, 0.24],
+    cabin: { base: [-2.02, 1.16, 0.81], top: [-1.02, 0.14, 0.61], from: 0.99, to: 1.4 },
+    panes: [[0.16, 0.5], [0.535, 0.9]], doors: [-1.12, -0.08, 0.92],
+    lamps: { x: 0.46, y: 0.68, h: 0.12, wrap: 0.5 }, tails: { x: 0.46, y: 0.88, h: 0.15, wrap: 0.36 },
+    grille: { w: 0.58, y: 0.44, h: 0.22, bars: 6 },
+  },
+  coupe: {
+    deck: [[-2.36, 0.94], [-2.3, 1.08], [-1.9, 1.11], [-1.2, 1.05], [0.6, 0.98], [1.3, 0.97], [2.0, 0.92], [2.3, 0.86], [2.36, 0.77]],
+    half: [[-2.36, 0.82], [-2.2, 0.9], [-1.45, 0.96], [-0.2, 0.91], [0.6, 0.91], [1.4, 0.95], [2.05, 0.9], [2.28, 0.84], [2.36, 0.77]],
+    sill: [[-2.36, 0.42], [-2.15, 0.29], [-1.3, 0.2], [1.4, 0.18], [2.15, 0.19], [2.36, 0.28]],
+    bow: [0.32, 0.14],
+    cabin: { base: [-1.9, 0.78, 0.8], top: [-0.72, -0.2, 0.57], from: 0.98, to: 1.33 },
+    panes: [[0.33, 0.88]], doors: [-0.72, 0.62],
+    lamps: { x: 0.5, y: 0.75, h: 0.12, wrap: 0.3 }, tails: { x: 0.36, y: 0.88, h: 0.16, wrap: 0.06 },
+    grille: { w: 0.48, y: 0.71, h: 0.2, bars: 4 },
+  },
+  sport: {
+    deck: [[-2.25, 0.6], [-2.15, 0.83], [-1.7, 0.98], [-1, 1.0], [0.9, 0.9], [1.5, 0.8], [1.95, 0.68], [2.17, 0.57], [2.25, 0.46]],
+    half: [[-2.25, 0.74], [-2, 0.89], [-1.3, 0.94], [-0.3, 0.875], [0.6, 0.865], [1.32, 0.9], [1.9, 0.82], [2.14, 0.73], [2.25, 0.62]],
+    sill: [[-2.25, 0.36], [-2.05, 0.26], [-1.2, 0.18], [1.4, 0.17], [2.05, 0.18], [2.25, 0.25]],
+    bow: [0.5, 0.42],
+    cabin: { base: [-2.0, 1.02, 0.77], top: [-0.62, 0.1, 0.53], from: 0.9, to: 1.25 },
+    panes: [[0.3, 0.87]], doors: [-0.55, 0.78],
+    lamps: { x: 0.44, y: 0.62, h: 0.19, wrap: 0.42 }, tails: { x: 0.3, y: 0.76, h: 0.09, wrap: 0.4, joined: true },
+    grille: { w: 0.66, y: 0.32, h: 0.1, bars: 2 },
+  },
+  suv: {
+    deck: [[-2.5, 1.12], [-2.45, 1.17], [-2, 1.18], [0.9, 1.16], [1.5, 1.14], [2.15, 1.1], [2.44, 1.06], [2.5, 0.98]],
+    half: [[-2.5, 0.88], [-2.35, 0.94], [-1.5, 0.97], [0, 0.96], [1.5, 0.97], [2.2, 0.94], [2.42, 0.91], [2.5, 0.85]],
+    sill: [[-2.5, 0.5], [-2.3, 0.38], [-1.4, 0.32], [1.5, 0.32], [2.2, 0.36], [2.5, 0.46]],
+    bow: [0.18, 0.08],
+    cabin: { base: [-2.43, 1.1, 0.88], top: [-2.2, 0.4, 0.73], from: 1.13, to: 1.85 },
+    panes: [[0.05, 0.27], [0.31, 0.6], [0.635, 0.92]], doors: [-1.42, -0.4, 0.9],
+    lamps: { x: 0.56, y: 0.9, h: 0.22, wrap: 0.22 }, tails: { x: 0.72, y: 1.05, h: 0.44, wrap: 0.16 },
+    grille: { w: 0.54, y: 0.86, h: 0.32, bars: 5, chrome: true },
   },
   van: {
-    deck: [[-2.7, 1.95], [-2.62, 2.2], [-2.3, 2.28], [0.4, 2.28], [0.85, 2.2], [1.75, 1.28], [2, 1.14], [2.5, 1.02], [2.63, 0.94], [2.7, 0.84]],
-    half: [[-2.7, 0.93], [-2.6, 0.98], [-1, 1], [1, 1], [2.2, 0.96], [2.55, 0.9], [2.7, 0.8]],
-    sill: [[-2.7, 0.36], [-2.5, 0.3], [0, 0.25], [2.5, 0.27], [2.7, 0.36]],
+    deck: [[-2.7, 0.95], [-2.62, 1.06], [-2, 1.07], [1.3, 1.07], [1.8, 1.06], [2.25, 1.02], [2.6, 0.93], [2.7, 0.8]],
+    half: [[-2.7, 0.94], [-2.6, 0.98], [-1, 1.0], [1.2, 1.0], [2.2, 0.96], [2.55, 0.9], [2.7, 0.82]],
+    sill: [[-2.7, 0.44], [-2.5, 0.36], [0, 0.32], [2.4, 0.32], [2.7, 0.42]],
+    bow: [0.3, 0.04],
+    cabin: { base: [-2.67, 1.98, 0.97], top: [-2.62, 1.0, 0.86], from: 1.05, to: 2.24 },
+    panes: [[0.79, 0.93]], doors: [-0.55, 0.62, 1.58],
+    lamps: { x: 0.58, y: 0.84, h: 0.24, wrap: 0.3 }, tails: { x: 0.86, y: 1.15, h: 0.6, wrap: 0.1 },
+    grille: { w: 0.5, y: 0.62, h: 0.2, bars: 4 },
   },
 };
 
 /** Half the outline seen from the front, from the lower edge up and over to the middle, as shares of width and height. */
 const OUTLINE: [number, number][] = [
-  [0.9, 0], [0.975, 0.1], [1, 0.32], [1, 0.52], [0.985, 0.7], [0.96, 0.85], [0.92, 0.94], [0.85, 0.985], [0.7, 1.008], [0.36, 1.025], [0, 1.03],
+  [0.86, 0], [0.945, 0.04], [0.972, 0.13], [0.98, 0.28], [0.997, 0.46], [1, 0.6], [0.994, 0.68], [0.972, 0.73], [0.962, 0.8], [0.945, 0.87],
+  [0.915, 0.925], [0.86, 0.962], [0.74, 0.985], [0.4, 1.002], [0, 1.008],
 ];
-const VAN_OUTLINE: [number, number][] = [
-  [0.92, 0], [0.98, 0.06], [1, 0.2], [1, 0.36], [0.99, 0.55], [0.965, 0.76], [0.945, 0.9], [0.89, 0.965], [0.74, 0.995], [0.38, 1.008], [0, 1.012],
-];
-const ACROSS = OUTLINE.length * 2 - 2; // steps from one lower edge to the other
-const STATIONS = 54;
-const ARCH = 0.415;
-const WHEEL = 0.34;
+const MIDDLE = OUTLINE.length - 1;
+const ACROSS = MIDDLE * 2; // steps from one lower edge to the other
+const STATIONS = 60;
+const ARCH = WHEEL + 0.065;
+const BELOW_DECK = 9; // outline points up to here can be cut away by a wheel arch
 
 function along(curve: Curve, z: number): number {
   let i = 0;
@@ -70,16 +126,51 @@ function along(curve: Curve, z: number): number {
   return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * slope(i + 1);
 }
 
+const endOf = (d: Design) => d.deck[d.deck.length - 1]![0];
+
+/** How far a point this share of the way out to the side lies behind the middle of the car at z. */
+function sweep(d: Design, z: number, share: number): number {
+  const end = endOf(d);
+  const near = Math.max(0, 1 - (end - Math.abs(z)) / 1.2);
+  return -Math.sign(z) * d.bow[z > 0 ? 0 : 1] * near * near * Math.min(1, Math.abs(share)) ** 2.2;
+}
+
+type Point = [number, number, number];
+
 /** A point on the bodywork: z along the car, f from 0 (left lower edge) to ACROSS (right one). */
-function surface(design: Design, outline: [number, number][], z: number, f: number): [number, number, number] {
-  const mirrored = f > ACROSS / 2;
+function surface(d: Design, z: number, f: number): Point {
+  const mirrored = f > MIDDLE;
   const g = mirrored ? ACROSS - f : f;
-  const i = Math.min(outline.length - 2, Math.floor(g));
-  const [x0, y0] = outline[i]!;
-  const [x1, y1] = outline[i + 1]!;
-  const low = along(design.sill, z);
-  const x = (x0 + (x1 - x0) * (g - i)) * along(design.half, z);
-  return [mirrored ? -x : x, low + (y0 + (y1 - y0) * (g - i)) * (along(design.deck, z) - low), z];
+  const i = Math.min(MIDDLE - 1, Math.floor(g));
+  const [x0, y0] = OUTLINE[i]!;
+  const [x1, y1] = OUTLINE[i + 1]!;
+  const low = along(d.sill, z);
+  const share = x0 + (x1 - x0) * (g - i);
+  const x = share * along(d.half, z);
+  return [mirrored ? -x : x, low + (y0 + (y1 - y0) * (g - i)) * (along(d.deck, z) - low), z + sweep(d, z, share)];
+}
+
+/** A point on the flat of the nose (side 1) or the tail (-1), x metres across and y up. */
+function face(d: Design, side: 1 | -1, x: number, y: number, lift: number): Point {
+  // Above the bumper the body leans back, so walk in from the end until it is this tall here.
+  let z = side * endOf(d);
+  let steps = 0;
+  for (; steps < 260 && topAt(d, z, x) < y; steps++) z -= side * 0.003;
+  // Where it leans, off the surface means up as well as out.
+  const leaning = Math.min(1, steps / 12);
+  return [x, y + lift * 1.3 * leaning, z + sweep(d, z, x / along(d.half, z)) + side * lift * (1 + leaning)];
+}
+
+/** How high the bodywork reaches at z, x metres from the middle. */
+function topAt(d: Design, z: number, x: number): number {
+  const share = Math.abs(x) / along(d.half, z);
+  if (share >= 1) return -Infinity;
+  let i = MIDDLE;
+  while (i > 5 && OUTLINE[i - 1]![0] < share) i--;
+  const [x1, y1] = OUTLINE[i]!;
+  const [x0, y0] = OUTLINE[Math.max(0, i - 1)]!;
+  const low = along(d.sill, z);
+  return low + (y1 + ((y0 - y1) * (share - x1)) / Math.max(1e-6, x0 - x1)) * (along(d.deck, z) - low);
 }
 
 function mesh(points: number[], faces: number[], colors?: number[]): BufferGeometry {
@@ -91,31 +182,30 @@ function mesh(points: number[], faces: number[], colors?: number[]): BufferGeome
   return g;
 }
 
-function hull(design: Design, outline: [number, number][], axle: number): BufferGeometry {
+function hull(d: Design, axle: number): BufferGeometry {
   const points: number[] = [];
   const faces: number[] = [];
   const shade: number[] = [];
-  const back = design.deck[0]![0];
-  const front = design.deck[design.deck.length - 1]![0];
+  const end = endOf(d);
   const wide = ACROSS + 1;
   for (let s = 0; s <= STATIONS; s++) {
     // Closer together at both ends, where the shape turns fastest.
     const t = s / STATIONS;
-    const z = back + (front - back) * (t - Math.sin(t * Math.PI * 2) * 0.075);
+    const z = -end + 2 * end * (t - Math.sin(t * Math.PI * 2) * 0.09);
     for (let j = 0; j < wide; j++) {
-      const p = surface(design, outline, z, j);
-      const off = Math.min(Math.abs(z - axle), Math.abs(z + axle));
+      const p = surface(d, z, j);
+      const off = Math.min(Math.abs(p[2] - axle), Math.abs(p[2] + axle));
       const g = Math.min(j, ACROSS - j);
-      let dark = g === 0 ? 0.12 : g === 1 ? 0.3 : 1;
-      if (off < ARCH && g < 6) {
+      let dark = g === 0 ? 0.08 : g === 1 ? 0.25 : g === 2 ? 0.8 : 1;
+      if (off < ARCH && g <= BELOW_DECK) {
         const arch = WHEEL + Math.sqrt(ARCH * ARCH - off * off);
         if (p[1] < arch) {
           p[1] = arch;
           dark = 0.5;
         }
       }
-      const { cabin } = design;
-      if (cabin && g > 7 && z > cabin.base[0] + 0.1 && z < cabin.base[1] - 0.1) dark = 0.05; // inside the car
+      const { base } = d.cabin;
+      if (g > 11 && z > base[0] + 0.12 && z < base[1] - 0.12) dark = 0.04; // inside the car
       points.push(...p);
       shade.push(dark, dark, dark);
     }
@@ -124,50 +214,52 @@ function hull(design: Design, outline: [number, number][], axle: number): Buffer
     const a = s * wide + j;
     faces.push(a, a + 1, a + wide, a + 1, a + wide + 1, a + wide);
   }
-  // Both ends are closed with a fan around their middle.
-  for (const s of [0, STATIONS]) {
-    const centre = points.length / 3;
-    const z = s === 0 ? back - 0.015 : front + 0.015;
-    points.push(0, (along(design.deck, z) + along(design.sill, z)) / 2, z);
-    shade.push(1, 1, 1);
-    for (let j = 0; j < wide; j++) {
-      const a = s * wide + j;
-      const b = s * wide + ((j + 1) % wide);
-      if (s === 0) faces.push(centre, b, a);
-      else faces.push(centre, a, b);
+  // Nose and tail: rows from one side of the outline to the other, curved like the corners.
+  const columns = 14;
+  for (const side of [-1, 1] as const) {
+    const first = points.length / 3;
+    for (let g = 0; g <= MIDDLE; g++) {
+      const [x, y] = surface(d, side * end, g);
+      for (let c = 0; c <= columns; c++) {
+        const across = x * (1 - (2 * c) / columns);
+        points.push(across, y, side * end + sweep(d, side * end, across / along(d.half, side * end)));
+        const dark = g === 0 ? 0.08 : g === 1 ? 0.25 : 1;
+        shade.push(dark, dark, dark);
+      }
+    }
+    for (let g = 0; g < MIDDLE; g++) for (let c = 0; c < columns; c++) {
+      const a = first + g * (columns + 1) + c;
+      const [b, u, v] = [a + 1, a + columns + 1, a + columns + 2];
+      if (side === 1) faces.push(a, u, b, b, u, v);
+      else faces.push(a, b, u, b, v, u);
     }
   }
   return mesh(points, faces, shade);
 }
 
-/** A patch lying just above the bodywork, for seams, windows painted dark, and the like. */
-function patch(
-  design: Design, outline: [number, number][], color: number,
-  z0: number, z1: number, f0: number, f1: number, lift = 0.006, taper = 0,
-): BufferGeometry {
-  const across = Math.max(1, Math.round((f1 - f0) * 2));
-  const steps = Math.max(1, Math.round((z1 - z0) / 0.12));
+/** Turns a rectangle of a surface into a thin plate lying on it. */
+function plate(color: number, at: (u: number, v: number) => Point, across: number, up: number): BufferGeometry {
   const points: number[] = [];
   const faces: number[] = [];
-  for (let s = 0; s <= steps; s++) for (let j = 0; j <= across; j++) {
-    const f = f0 + ((f1 - f0) * j) / across;
-    const z = z0 + ((z1 - taper * (j / across) - z0) * s) / steps;
-    points.push(...surface(design, outline, z, f));
-    if (s < steps && j < across) {
-      const a = s * (across + 1) + j;
+  for (let v = 0; v <= up; v++) for (let u = 0; u <= across; u++) {
+    points.push(...at(u / across, v / up));
+    if (u < across && v < up) {
+      const a = v * (across + 1) + u;
       faces.push(a, a + 1, a + across + 1, a + 1, a + across + 2, a + across + 1);
     }
   }
-  const g = mesh(points, faces);
-  const p = g.getAttribute('position');
-  const n = g.getAttribute('normal');
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * lift, p.getY(i) + n.getY(i) * lift, p.getZ(i) + n.getZ(i) * lift);
-  return paint(g, color);
+  return paint(mesh(points, faces), color);
 }
 
-/** The inside of a wheel arch, so nothing shows through above the tire. */
-function liner(z: number, left: boolean): BufferGeometry {
-  const g = new CylinderGeometry(ARCH + 0.012, ARCH + 0.012, 0.36, 14, 1, true, 0, Math.PI).rotateZ(Math.PI / 2);
+/** The same shape on the other side of the car, still facing out. */
+function mirrored(g: BufferGeometry): BufferGeometry {
+  const m = g.clone();
+  const p = m.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setX(i, -p.getX(i));
+  return flipped(m);
+}
+
+function flipped(g: BufferGeometry): BufferGeometry {
   const index = g.getIndex()!;
   for (let i = 0; i < index.count; i += 3) {
     const a = index.getX(i);
@@ -175,70 +267,130 @@ function liner(z: number, left: boolean): BufferGeometry {
     index.setX(i + 1, a);
   }
   g.computeVertexNormals();
-  return paint(g.translate((left ? 1 : -1) * 0.64, WHEEL, z), 0x0b0c0d);
+  return g;
 }
 
-interface RingPoint { x: number; z: number; pillar: boolean }
+/** On the left flank, between two places along the car and two on the outline, pushed out a little. */
+function flank(d: Design, color: number, z0: number, z1: number, f0: number, f1: number, lift = 0.004): BufferGeometry {
+  const steps = Math.max(1, Math.round(Math.abs(z1 - z0) / 0.07));
+  return flipped(plate(color, (u, v) => {
+    const [x, y, z] = surface(d, z0 + (z1 - z0) * u, f0 + (f1 - f0) * v);
+    return [x + lift, y, z];
+  }, steps, Math.max(1, Math.ceil((f1 - f0) * 1.5))));
+}
 
-/** A rectangle with round corners, seen from above, always with the same number of points. */
-function ring(back: number, front: number, half: number, corner: number): RingPoint[] {
-  const out: RingPoint[] = [];
-  const zs = [back, front];
-  const sides = 10;
+/** Where on the outline the flank is this high above the road, at z. */
+function level(d: Design, z: number, y: number): number {
+  for (let f = 0; f < MIDDLE; f += 0.05) if (surface(d, z, f)[1] >= y) return f;
+  return MIDDLE;
+}
+
+/** A band around a front or back corner: x0 metres from the middle, outward, then along the flank. */
+function corner(d: Design, color: number, side: 1 | -1, x0: number, y: number, h: number, wrap: number, lift: number): BufferGeometry[] {
+  const end = endOf(d);
+  // Low noses only reach the height of their lamps some way back.
+  let z = side * (end - 0.012);
+  for (let i = 0; i < 80 && y + h / 2 > along(d.sill, z) + 0.9 * (along(d.deck, z) - along(d.sill, z)); i++) z -= side * 0.01;
+  const x1 = surface(d, z, level(d, z, y))[0] - 0.004;
+  const front = plate(color, (u, v) => face(d, side, x0 + (x1 - x0) * u, y + (v - 0.5) * h * (1 - 0.22 * (1 - u)), lift), 8, 2);
+  if (side === -1) flipped(front);
+  const reach = z - side * wrap;
+  const steps = 8;
+  const around = plate(color, (u, v) => {
+    const at = z + (reach - z) * u;
+    const tall = h * (1 - 0.45 * u);
+    const p = surface(d, at, level(d, at, y + 0.1 * h * u + (v - 0.5) * tall));
+    return [p[0] + lift, y + 0.1 * h * u + (v - 0.5) * tall, p[2] + side * lift];
+  }, steps, 2);
+  if (side === -1) flipped(around);
+  return [front, around];
+}
+
+/** The inside of a wheel arch, so nothing shows through above the tire. */
+function liner(z: number): BufferGeometry {
+  const g = new CylinderGeometry(ARCH + 0.012, ARCH + 0.012, 0.42, 18, 1, true, 0, Math.PI).rotateZ(Math.PI / 2);
+  return paint(flipped(g).translate(0.68, WHEEL, z), 0x0b0c0d);
+}
+
+interface RingPoint { x: number; z: number; /** Side windows count from the back, 0 to 1; -1 elsewhere. */ t: number; glass: boolean }
+
+/** The windows and the roof. Everything lies in one smooth skin; only the material changes from glass to paint. */
+function cabin(d: Design): { frame: BufferGeometry; black: BufferGeometry; glass: BufferGeometry } {
+  const c = d.cabin;
+  // Along one side, with points exactly where windows begin and end.
+  const marks = new Set<number>([0, 1]);
+  for (const [a, b] of d.panes) for (let i = 0; i <= 5; i++) marks.add(a + ((b - a) * i) / 5);
+  for (let i = 1; i < 8; i++) if (d.panes.every(([a, b]) => i / 8 < a - 0.03 || i / 8 > b + 0.03)) marks.add(i / 8);
+  const side = [...marks].sort((a, b) => a - b);
   const turn = 5;
-  const ends = 6;
-  // Left side forward, front, right side backward, rear.
-  for (const [sx, end] of [[1, 1], [-1, 0]] as const) {
-    const from = zs[1 - end]! + (end ? corner : -corner);
-    const to = zs[end]! + (end ? -corner : corner);
-    for (let i = 0; i <= sides; i++) out.push({ x: sx * half, z: from + ((to - from) * i) / sides, pillar: i === 4 });
+  const ends = 8;
+  const inPane = (t: number) => d.panes.some(([a, b]) => t > a && t < b);
+  const ring = (back: number, front: number, half: number, r: number): RingPoint[] => {
+    const out: RingPoint[] = [];
+    side.forEach((t, i) => out.push({ x: half, z: back + r + (front - back - 2 * r) * t, t, glass: i < side.length - 1 && inPane((t + side[i + 1]!) / 2) }));
     for (let i = 1; i < turn; i++) {
       const a = (i / turn) * (Math.PI / 2);
-      out.push({ x: sx * (half - corner + corner * Math.cos(a)), z: to + (end ? 1 : -1) * corner * Math.sin(a), pillar: true });
+      out.push({ x: half - r + r * Math.cos(a), z: front - r + r * Math.sin(a), t: -1, glass: false });
     }
     for (let i = 0; i <= ends; i++) {
-      out.push({ x: sx * (half - corner) * (1 - (2 * i) / ends), z: zs[end]!, pillar: i === 0 });
+      const x = (half - r) * (1 - (2 * i) / ends);
+      // Screens curve forward in the middle.
+      out.push({ x, z: front + 0.07 * (1 - (x / half) ** 2) - 0.005, t: -1, glass: i < ends });
     }
     for (let i = 1; i < turn; i++) {
       const a = (i / turn) * (Math.PI / 2);
-      out.push({ x: -sx * (half - corner + corner * Math.sin(a)), z: to + (end ? 1 : -1) * corner * Math.cos(a), pillar: true });
+      out.push({ x: -(half - r + r * Math.sin(a)), z: front - r + r * Math.cos(a), t: -1, glass: false });
     }
-  }
-  return out;
-}
-
-function cabin(c: NonNullable<Design['cabin']>): { frame: BufferGeometry; glass: BufferGeometry } {
+    for (let i = side.length - 1; i >= 0; i--) out.push({ x: -half, z: back + r + (front - back - 2 * r) * side[i]!, t: side[i]!, glass: i > 0 && inPane((side[i]! + side[i - 1]!) / 2) });
+    for (let i = 1; i < turn; i++) {
+      const a = (i / turn) * (Math.PI / 2);
+      out.push({ x: -(half - r + r * Math.cos(a)), z: back + r - r * Math.sin(a), t: -1, glass: false });
+    }
+    for (let i = 0; i <= ends; i++) {
+      const x = -(half - r) * (1 - (2 * i) / ends);
+      out.push({ x, z: back - 0.05 * (1 - (x / half) ** 2) + 0.005, t: -1, glass: i < ends && d !== DESIGNS.van });
+    }
+    for (let i = 1; i < turn; i++) {
+      const a = (i / turn) * (Math.PI / 2);
+      out.push({ x: half - r + r * Math.sin(a), z: back + r - r * Math.cos(a), t: -1, glass: false });
+    }
+    return out;
+  };
   const [b0, b1, bw] = c.base;
   const [t0, t1, tw] = c.top;
-  const levels: [number, number][] = [[0, 0], [0.3, 0.02], [0.62, 0.035], [0.9, 0.015], [1, 0]]; // height, bulge
+  const levels = [-0.08, 0.05, 0.1, 0.35, 0.62, 0.86, 0.92, 1];
   const points: number[] = [];
-  let count = 0;
-  let pillars: boolean[] = [];
-  const add = (back: number, front: number, half: number, y: number, corner: number) => {
-    const r = ring(back, front, half, corner);
-    count = r.length;
-    pillars = r.map((p) => p.pillar);
-    for (const p of r) points.push(p.x, y, p.z);
+  let info: RingPoint[] = [];
+  const add = (r: RingPoint[], y: number, dome: number) => {
+    info = r;
+    for (const p of r) points.push(p.x, y + dome * (1 - (p.x / bw) ** 2), p.z);
   };
-  for (const [v, bulge] of levels) {
-    add(b0 + (t0 - b0) * v - bulge, b1 + (t1 - b1) * v + bulge, bw + (tw - bw) * v + bulge, c.from + (c.to - c.from) * v, 0.16 + 0.06 * v);
+  for (const v of levels) {
+    const bulge = 0.028 * Math.sin(Math.max(0, v) * Math.PI);
+    add(ring(b0 + (t0 - b0) * v - bulge * 0.6, b1 + (t1 - b1) * v + bulge * 0.6, bw + (tw - bw) * v + bulge, 0.12), c.from + (c.to - c.from) * v, 0);
   }
   const middle = (t0 + t1) / 2;
-  for (const [share, up] of [[0.92, 0.028], [0.6, 0.05], [0.02, 0.06]] as const) {
-    add(middle + (t0 - middle) * share, middle + (t1 - middle) * share, tw * share, c.to + up, 0.2 * share);
+  for (const [share, up] of [[0.965, 0.02], [0.88, 0.036], [0.6, 0.046], [0.3, 0.052], [0.02, 0.054]] as const) {
+    add(ring(middle + (t0 - middle) * share, middle + (t1 - middle) * share, tw * share, Math.min(0.12, tw * share * 0.9)), c.to + up * 0.8, 0.012);
   }
+  const count = info.length;
   const rows = points.length / 3 / count;
-  const frame: number[] = [];
-  const glass: number[] = [];
+  const [frame, black, glass]: [number[], number[], number[]] = [[], [], []];
+  const [doorsFrom, doorsTo] = [d.panes[0]![0], d.panes[d.panes.length - 1]![1]];
   for (let r = 0; r < rows - 1; r++) for (let i = 0; i < count; i++) {
     const next = (i + 1) % count;
-    const [a, b, d, e] = [r * count + i, r * count + next, (r + 1) * count + i, (r + 1) * count + next];
-    const solid = r >= 3 || pillars[i]!;
-    (solid ? frame : glass).push(a, d, b, b, d, e);
+    const [a, b, e, f] = [r * count + i, r * count + next, (r + 1) * count + i, (r + 1) * count + next];
+    const p = info[i]!;
+    const t = p.t < 0 || info[next]!.t < 0 ? -1 : (p.t + info[next]!.t) / 2;
+    const window = r >= 2 && r < 5;
+    const edge = r === 1 || r === 5;
+    const between = t > doorsFrom && t < doorsTo;
+    const into = p.glass && window ? glass : (p.glass && edge) || (between && (window || edge)) ? black : frame;
+    into.push(a, e, b, b, e, f);
   }
   const white = points.map(() => 1);
-  // Points nobody uses are harmless, and keeping them lets both halves dent the same way.
-  return { frame: mesh(points, frame, white), glass: mesh(points, glass) };
+  // Points nobody uses are harmless, and keeping them lets every part dent the same way.
+  return { frame: mesh(points, frame, white), black: paint(mesh(points, black), 0x0a0b0c), glass: mesh(points, glass) };
 }
 
 export interface Bodywork {
@@ -254,97 +406,127 @@ export interface Bodywork {
   seat: [number, number, number] | null;
 }
 
-const DARK = 0x15171a;
-const SEAM = 0x0c0d0f;
-const CHROME = 0xb9bec2;
-const LENS = 0xf3f0e2;
-const INK = 0x0d1216;
+const DARK = 0x111315;
+const SEAM = 0x060708;
+const CHROME = 0xc4c8cb;
+const LENS = 0xf4f3ec;
+const INK = 0x08090b;
+const RED = 0x5a0b0b;
 
 function build(kind: CarKind): Bodywork {
-  const design = DESIGNS[kind === 'cab' ? 'sedan' : kind];
+  const d = DESIGNS[kind];
   const { length, axle } = SIZES[kind];
-  const outline = kind === 'van' ? VAN_OUTLINE : OUTLINE;
-  const end = length / 2;
-  const both = (make: (left: boolean) => BufferGeometry) => [make(true), make(false)];
-  const onSides = (color: number, z0: number, z1: number, f0: number, f1: number, lift?: number, taper = 0) =>
-    both((left) => {
-      const g = patch(design, outline, color, z0, z1, f0, f1, lift, taper);
-      if (left) return g;
-      // Mirrored, with the triangles turned around so they still face out.
-      const p = g.getAttribute('position');
-      for (let i = 0; i < p.count; i++) p.setX(i, -p.getX(i));
-      const index = g.getIndex()!;
-      for (let i = 0; i < index.count; i += 3) {
-        const a = index.getX(i);
-        index.setX(i, index.getX(i + 1));
-        index.setX(i + 1, a);
-      }
-      g.computeVertexNormals();
-      return g;
-    });
-  const seam = (z: number, f0: number, f1: number) => onSides(SEAM, z, z + 0.014, f0, f1, 0.003);
+  const end = endOf(d);
+  const { lamps, tails, grille } = d;
+  const trim: BufferGeometry[] = [slab(DARK, 1.25, 0.3, length - 1.3, 0.36, 0)]; // the underside, seen through the wheel arches
+  const pair = (g: BufferGeometry) => trim.push(g, mirrored(g));
+  const front = (color: number, w: number, y: number, h: number, lift: number, x = 0) =>
+    trim.push(plate(color, (u, v) => face(d, 1, x - w * (1 - 2 * u), y + (v - 0.5) * h, lift), 12, 2));
+  const rear = (color: number, w: number, y: number, h: number, lift: number, x = 0) =>
+    trim.push(flipped(plate(color, (u, v) => face(d, -1, x - w * (1 - 2 * u), y + (v - 0.5) * h, lift), 12, 2)));
 
-  const paintwork = [hull(design, outline, axle)];
-  let glass: BufferGeometry | null = null;
-  const trim: BufferGeometry[] = [
-    slab(DARK, 1.5, 0.36, length - 0.5, 0.42, 0), // the underside, seen through the wheel arches
-  ];
-  if (design.cabin) {
-    const c = cabin(design.cabin);
-    paintwork.push(c.frame);
-    glass = c.glass;
-    const [zb, zf, w] = design.cabin.base;
-    const y = design.cabin.from + 0.06;
-    for (const s of [-1, 1]) {
-      trim.push(slab(DARK, 0.42, 0.3, 0.12, y + 0.13, zb + 0.95, { sides: 0.05 }, s * 0.36));
-      paintwork.push(slab(0xffffff, 0.2, 0.12, 0.13, y + 0.06, zf - 0.38, { front: 0.03, sides: 0.02 }, s * (w + 0.13)));
-      trim.push(slab(DARK, 0.15, 0.09, 0.01, y + 0.06, zf - 0.45, {}, s * (w + 0.13)));
-    }
-    trim.push(slab(DARK, 1.3, 0.07, 0.3, y - 0.01, zf - 0.32));
+  const paintwork = [hull(d, axle)];
+  const c = cabin(d);
+  paintwork.push(c.frame);
+  trim.push(c.black);
+
+  // Inside: seats, dashboard and a wheel, dim behind the glass.
+  const y = d.cabin.from;
+  const [zb, zf, w] = d.cabin.base;
+  const seatAt = kind === 'van' ? 0.75 : Math.max(zb + 1.15, -0.45);
+  for (const s of [-1, 1]) trim.push(slab(0x1c1e22, 0.44, 0.42, 0.13, y + 0.1, seatAt - 0.12, { sides: 0.05 }, s * 0.38), slab(0x1c1e22, 0.22, 0.14, 0.09, y + 0.36, seatAt - 0.14, {}, s * 0.38));
+  trim.push(slab(DARK, w * 1.75, 0.1, 0.32, y + 0.0, zf - 0.36));
+  trim.push(paint(new TorusGeometry(0.17, 0.016, 5, 14).rotateX(-0.45).translate(0.38, y + 0.08, seatAt + 0.52), DARK));
+
+  // Mirrors, at the foot of the windshield.
+  const post = zf - 0.42 * ((zf - d.cabin.top[1]) / 1);
+  const out = w + 0.02;
+  for (const s of [-1, 1]) {
+    paintwork.push(paint(new SphereGeometry(1, 12, 8).scale(0.105, 0.075, 0.07).translate(s * (out + 0.075), y + 0.1, post), 0xffffff));
+    trim.push(slab(INK, 0.15, 0.1, 0.01, y + 0.1, post - 0.066, {}, s * (out + 0.075)));
+    trim.push(slab(DARK, 0.1, 0.03, 0.05, y + 0.04, post, {}, s * out));
   }
 
-  const nose: [number, number, number] = [0.6, { coupe: 0.55, sedan: 0.6, cab: 0.6, van: 0.72 }[kind], end - 0.03];
-  const tail: [number, number, number] = [0.6, kind === 'van' ? 0.95 : 0.7, -end];
-  if (kind === 'van') {
-    trim.push(
-      patch(design, outline, INK, 0.98, 1.74, 7.3, ACROSS - 7.3), // windshield
-      ...onSides(INK, 0.35, 1.25, 4.1, 6.1, 0.007, 0.35),
-      ...seam(0.25, 1.4, 6.6), ...seam(1.4, 1.4, 4.2), ...seam(-1.1, 1.4, 6.6),
-      slab(SEAM, 0.015, 1.5, 0.02, 1.2, -end - 0.01),
-    );
-  } else {
-    const doors = kind === 'coupe' ? [-0.62, 0.72] : [-1.0, -0.12, 0.86];
-    for (const z of doors) trim.push(...seam(z, 1.3, 6.5));
-    for (const z of doors.slice(0, -1)) trim.push(...onSides(CHROME, z + 0.1, z + 0.28, 4.3, 4.55, 0.016));
-    trim.push(...seam(axle - 0.62 + 0.95, 6.4, 7));
-    if (kind === 'coupe') trim.push(patch(design, outline, 0xeee3cc, -1.95, 2, 9.15, 9.6), patch(design, outline, 0xeee3cc, -1.95, 2, ACROSS - 9.6, ACROSS - 9.15));
+  // Door gaps, handles, a dark strip along the bottom, and lips around the wheels.
+  const belt = level(d, 0, y - 0.02);
+  for (const z of d.doors) if (Math.abs(Math.abs(z) - axle) > ARCH || z > 0) pair(flank(d, SEAM, z, z + 0.012, 1.6, belt, 0.0025));
+  for (const z of d.doors.slice(0, -1)) pair(flank(d, kind === 'cab' || kind === 'police' ? INK : CHROME, z + 0.1, z + 0.27, level(d, z, y - 0.17), level(d, z, y - 0.14), 0.014));
+  pair(flank(d, DARK, -axle + ARCH + 0.03, axle - ARCH - 0.03, 0.2, 1.7, 0.006));
+  for (const z of [-axle, axle]) {
+    pair(liner(z));
+    const side = surface(d, z, 4)[0];
+    trim.push(...[1, -1].map((s) => paint(new TorusGeometry(ARCH + 0.006, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2).translate(s * (side - 0.004), WHEEL, z), kind === 'suv' || kind === 'van' ? DARK : SEAM)));
   }
-  trim.push(
-    // Bumpers follow the bodywork around the corners.
-    patch(design, outline, DARK, end - 0.24, end - 0.005, 0.2, 2.1, 0.022), patch(design, outline, DARK, end - 0.24, end - 0.005, ACROSS - 2.1, ACROSS - 0.2, 0.022),
-    patch(design, outline, DARK, -end + 0.005, -end + 0.24, 0.2, 2.1, 0.022), patch(design, outline, DARK, -end + 0.005, -end + 0.24, ACROSS - 2.1, ACROSS - 0.2, 0.022),
-    slab(DARK, 1.15, 0.13, 0.07, 0.4, end, { front: 0.02 }), slab(DARK, 1.3, 0.13, 0.07, 0.45, -end, { back: 0.02 }),
-    slab(INK, 0.62, 0.1, 0.04, nose[1], end + 0.004), // grille
-    slab(CHROME, 0.6, 0.012, 0.05, nose[1], end + 0.004), slab(CHROME, 0.64, 0.014, 0.05, nose[1] + 0.055, end + 0.004),
-    slab(0xe9e4d2, 0.32, 0.14, 0.03, 0.57, -end - 0.025), // plate
-    ...both((left) => new CylinderGeometry(0.035, 0.035, 0.1, 8).rotateX(Math.PI / 2).translate((left ? 1 : -1) * 0.5, 0.31, -end + 0.02)).map((g) => paint(g, CHROME)),
-    // Each headlamp is a lens in a dark frame, with a piece that runs around the corner on the lower cars.
-    ...(kind === 'van' ? [] : [...onSides(INK, end - 0.17, end - 0.015, 3, 5, 0.008), ...onSides(LENS, end - 0.14, end - 0.03, 3.3, 4.6, 0.013)]),
-    ...both((left) => slab(INK, 0.3, 0.13, 0.03, nose[1], end + 0.012, {}, (left ? 1 : -1) * (nose[0] - 0.12))),
-    ...both((left) => slab(LENS, 0.26, 0.09, 0.03, nose[1], end + 0.018, {}, (left ? 1 : -1) * (nose[0] - 0.12))),
-    ...both((left) => liner(axle, left)), ...both((left) => liner(-axle, left)),
-  );
+  // The gaps around hood and trunk.
+  const hood = d.cabin.base[1] + 0.02;
+  for (const s of [1, -1]) {
+    const line = (u: number, v: number): Point => {
+      const z = hood + (end - 0.2 - hood) * u;
+      const [x, h, at] = surface(d, z, 11.3 + v * 0.12);
+      return [x * s, h + 0.003, at];
+    };
+    const g = plate(SEAM, line, 16, 1);
+    trim.push(s === 1 ? flipped(g) : g);
+  }
+
+  // The front: dark frames, lamps, grille and an air intake under the bumper.
+  for (const [color, grow, lift] of [[INK, 0.03, 0.004], [LENS, -0.03, 0.009]] as const) {
+    for (const g of corner(d, color, 1, lamps.x - grow, lamps.y, lamps.h + grow, lamps.wrap + grow, lift)) pair(g);
+  }
+  front(INK, grille.w, grille.y, grille.h, 0.006);
+  for (let i = 0; i < grille.bars; i++) front(grille.chrome ? CHROME : 0x2a2d31, grille.w - 0.02, grille.y + ((i + 0.5) / grille.bars - 0.5) * grille.h, grille.h / grille.bars / 3.2, 0.014);
+  if (grille.chrome) for (const s of [-1, 1]) front(CHROME, grille.w + 0.01, grille.y + (s * grille.h) / 2, 0.018, 0.016);
+  const low = along(d.sill, end);
+  if (grille.y - grille.h / 2 > low + 0.2) front(INK, 0.6, low + 0.1, 0.1, 0.006);
+  front(CHROME, 0.055, kind === 'sport' ? 0.5 : grille.y + (grille.h > 0.18 ? 0 : 0.15), 0.06, 0.02); // the badge
+  front(0xe9e4d2, 0.15, Math.max(low + 0.09, Math.min(grille.y - 0.16, 0.5)), 0.13, 0.02); // plates are cream, as New York's were
+
+  // The back.
+  for (const [color, grow, lift] of [[INK, 0.02, 0.004], [RED, -0.02, 0.009]] as const) {
+    for (const g of corner(d, color, -1, tails.x - grow, tails.y, tails.h + grow, tails.wrap + grow, lift)) pair(g);
+  }
+  if (tails.joined) rear(RED, tails.x, tails.y, tails.h * 0.55, 0.008);
+  rear(SEAM, along(d.half, -end) * 0.93, tails.y - Math.min(0.2, tails.h * 0.9), 0.01, 0.003);
+  rear(0xe9e4d2, 0.16, Math.min(tails.y, 0.8) - (kind === 'sport' ? 0.22 : 0.04), 0.15, 0.012);
+  rear(CHROME, 0.05, tails.y + (tails.joined ? 0.1 : 0.09), 0.05, 0.012);
+  rear(DARK, along(d.half, -end) * 0.92, along(d.sill, -end) + 0.06, 0.12, 0.008);
+  for (const s of [-1, 1]) trim.push(paint(new CylinderGeometry(0.036, 0.036, 0.12, 12).rotateX(Math.PI / 2).translate(s * 0.5, along(d.sill, -end) - 0.03, -end + 0.12), CHROME));
+
+  // What makes one of them that one.
+  const roof = d.cabin.to + 0.06;
   if (kind === 'cab') {
-    trim.push(slab(0xf6f1df, 0.62, 0.17, 0.26, 1.53, -0.4, { front: 0.06, back: 0.06, sides: 0.04 }));
-    trim.push(...onSides(DARK, -1.0, 0.95, 4.75, 5.1, 0.004));
+    trim.push(slab(0xf6f1df, 0.62, 0.17, 0.24, roof + 0.06, -0.4, { front: 0.05, back: 0.05, sides: 0.04 }), slab(INK, 0.5, 0.1, 0.25, roof + 0.05, -0.4, {}, 0));
   }
+  if (kind === 'police') {
+    trim.push(slab(INK, 1.16, 0.05, 0.3, roof + 0.02, -0.35), slab(0xb01010, 0.52, 0.11, 0.28, roof + 0.09, -0.35, { sides: 0.03 }, 0.3), slab(0x1030b8, 0.52, 0.11, 0.28, roof + 0.09, -0.35, { sides: 0.03 }, -0.3));
+    // Blue bands along the doors, and a push bar.
+    pair(flank(d, 0x12357e, -end + 0.25, end - 0.35, 4.6, 5.7, 0.004));
+    pair(flank(d, 0x12357e, -end + 0.25, end - 0.35, 6.1, 6.45, 0.004));
+    for (const s of [-1, 1]) trim.push(slab(INK, 0.05, 0.42, 0.05, 0.62, end + 0.07, {}, s * 0.28));
+    for (const h of [0.45, 0.8]) trim.push(slab(INK, 0.86, 0.05, 0.05, h, end + 0.07));
+  }
+  if (kind === 'coupe') {
+    for (const s of [-1, 1]) {
+      const stripe = plate(0xe8e4da, (u, v) => {
+        const [x, h, at] = surface(d, hood + 0.04 + (end - 0.24 - hood) * u, MIDDLE - s * (0.35 + v * 0.45));
+        return [x, h + 0.004, at];
+      }, 14, 1);
+      trim.push(s === 1 ? stripe : flipped(stripe));
+    }
+    trim.push(slab(INK, 1.3, 0.03, 0.22, 1.16, -end + 0.2));
+  }
+  if (kind === 'suv') for (const s of [-1, 1]) trim.push(slab(CHROME, 0.035, 0.035, 2.1, roof + 0.02, -0.9, {}, s * 0.6));
+  if (kind === 'sport') paintwork.push(slab(0xffffff, 1.24, 0.03, 0.2, 1.0, -end + 0.38));
+
   const tidy = (g: BufferGeometry) => {
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(name)) g.deleteAttribute(name);
     return g;
   };
+  const spot = (side: 1 | -1, x: number, h: number): Point => face(d, side, x, h, side === 1 ? -0.02 : -0.016);
   return {
-    paint: mergeGeometries(paintwork.map(tidy)), glass: glass && tidy(glass), trim: mergeGeometries(trim.map(tidy)),
-    tail, nose, seat: design.cabin ? [0.36, design.cabin.from - 0.03, design.cabin.base[0] + 1.2] : null,
+    paint: mergeGeometries(paintwork.map(tidy)), glass: tidy(c.glass), trim: mergeGeometries(trim.map(tidy)),
+    tail: spot(-1, Math.min(tails.x + 0.17, along(d.half, -end) * 0.93), tails.y), nose: spot(1, lamps.x + 0.16, lamps.y),
+    seat: [0.38, y - 0.06, seatAt],
   };
 }
 
@@ -368,19 +550,21 @@ export function driverShape(shirt: number, skin: number, hair: number): BufferGe
   return mergeGeometries(shapes);
 }
 
-/** A tire with rounded shoulders and a five-spoke rim. Its axis runs along x. */
-export function wheelShape(radius: number, sides = 18): BufferGeometry {
-  const w = 0.115;
-  const profile = [[0.6, w * 0.8], [0.72, w], [0.93, w * 0.94], [1, w * 0.66], [1, -w * 0.66], [0.93, -w * 0.94], [0.72, -w], [0.6, -w * 0.8]] as const;
-  const tire = new LatheGeometry(profile.map(([r, y]) => new Vector2(r * radius, y)).reverse(), sides);
+/** A tire with rounded shoulders on a rim with ten slim spokes. Its axis runs along x. */
+export function wheelShape(radius: number, sides = 24): BufferGeometry {
+  const w = 0.112;
+  const profile = [[0.7, w * 0.84], [0.76, w], [0.94, w * 0.95], [1, w * 0.7], [1, -w * 0.7], [0.94, -w * 0.95], [0.76, -w], [0.7, -w * 0.84]] as const;
+  const lip = [[0.62, w * 0.55], [0.7, w * 0.9], [0.73, w * 0.93], [0.73, -w * 0.93], [0.7, -w * 0.9], [0.62, -w * 0.55]] as const;
+  const turned = (points: readonly (readonly [number, number])[]) => new LatheGeometry(points.map(([r, y]) => new Vector2(r * radius, y)).reverse(), sides);
   const parts = [
-    paint(tire, 0x151618),
-    paint(new CylinderGeometry(radius * 0.66, radius * 0.66, w * 1.1, sides), 0x2b2e31),
-    paint(new CylinderGeometry(radius * 0.17, radius * 0.17, w * 2, 10), 0xc3c7ca),
+    paint(turned(profile), 0x0d0e0f),
+    paint(turned(lip), 0x8b9094),
+    paint(new CylinderGeometry(radius * 0.64, radius * 0.64, w * 0.7, sides), 0x101214), // the dark behind the spokes
+    paint(new CylinderGeometry(radius * 0.13, radius * 0.15, w * 1.62, 12), 0x9a9fa3),
   ];
-  for (let i = 0; i < 5; i++) {
-    const spoke = slab(0xa4a9ad, radius * 0.2, w * 1.85, radius * 0.5, 0, radius * 0.38);
-    parts.push(spoke.rotateY((i / 5) * Math.PI * 2));
+  for (let i = 0; i < 10; i++) {
+    const spoke = slab(i % 2 ? 0x74797d : 0x868b8f, radius * 0.085, w * 1.5, radius * 0.56, 0, radius * 0.38);
+    parts.push(spoke.rotateY(((i + (i % 2 ? -0.22 : 0.22)) / 10) * Math.PI * 2));
   }
   const merged = mergeGeometries(parts.map((g) => {
     g.deleteAttribute('uv');

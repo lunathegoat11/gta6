@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
 import { edgeToward, exitBeside } from './beside';
-import { Ride, SIZES } from './ride';
+import { Ride, SIZES, WHEEL } from './ride';
 import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
 
 /** Handling numbers, gathered in one place for tuning. Metres, kilograms, seconds. */
@@ -38,7 +38,7 @@ export const TUNING = {
   limp: 0.45, // engine power left when wrecked
 };
 
-export const WHEEL_RADIUS = 0.34;
+export const WHEEL_RADIUS = WHEEL;
 /** Height of the body's origin above the road when parked. */
 export const RIDE = 0.7;
 const SPRING_LENGTH = 0.35;
@@ -93,8 +93,8 @@ export class Car {
   driver: Pedals | null = null;
   /** Which car this is: its looks, its damage and who sits in it. Changes when the player steals another. */
   ride: Ride;
-  halfWidth = 0.9;
-  halfLength = 2.15;
+  halfWidth = 0.96;
+  halfLength = 2.36;
   /** Front left, front right, rear left, rear right. The car faces +z, so its left is +x. */
   readonly wheels: Wheel[] = [];
   /** It blew up this tick. */
@@ -174,7 +174,7 @@ export class Car {
     const tall = (height - RIDE - 0.18) / 2;
     this.shells = [
       shell(this.halfWidth, 0.3, this.halfLength, 0, 0),
-      ride.kind === 'van' ? shell(0.9, tall, 1.85, tall + 0.18, -0.7) : shell(0.74, 0.3, 1.05, 0.52, -0.3),
+      ride.kind === 'van' || ride.kind === 'suv' ? shell(0.86, tall, this.halfLength - 0.75, tall + 0.18, -0.6) : shell(0.7, 0.3, 0.95, 0.5, -0.45),
     ];
     this.wheels.length = 0;
     for (const front of [true, false]) for (const side of [1, -1]) {
@@ -193,7 +193,9 @@ export class Car {
     this.impacts.length = 0;
     const T = TUNING;
     const { throttle, steer, handbrake } = this.driver ?? PARKED;
-    const fast = Math.min(1, Math.abs(this.speed) / T.topSpeed);
+    const { speed: quick, grip } = SIZES[this.ride.kind];
+    const topSpeed = T.topSpeed * quick;
+    const fast = Math.min(1, Math.abs(this.speed) / topSpeed);
 
     // Full lock when parking, a few degrees at speed.
     const lock = MathUtils.lerp(T.steerFast, T.steerSlow, (1 - fast) ** 2.4);
@@ -217,7 +219,7 @@ export class Car {
     const power = this.ride.burnt ? 0 : SIZES[this.ride.kind].power * MathUtils.lerp(T.limp, 1, Math.min(1, this.health * 2));
     if (throttle > 0) {
       if (this.speed < -1) brake = T.brake;
-      else engine = T.engine * power * throttle * Math.max(0, 1 - (this.speed / T.topSpeed) ** 2);
+      else engine = T.engine * power * throttle * Math.max(0, 1 - (this.speed / topSpeed) ** 2);
     } else if (throttle < 0) {
       if (this.speed > 1) brake = T.brake;
       else engine = -T.reverse * Math.sign(power) * Math.max(0, 1 - Math.abs(this.speed) / T.reverseSpeed);
@@ -241,7 +243,7 @@ export class Car {
       // Mostly rear-wheel drive; some at the front keeps it easy to straighten out.
       this.vehicle.setWheelEngineForce(i, spinning ? 0 : engine * this.heft * (w.front ? 0.15 : 0.35) * hold);
       this.vehicle.setWheelBrake(i, (locked && !w.front ? T.handbrake : brake * (w.front ? 1.15 : 0.85)) * hold * this.heft);
-      this.vehicle.setWheelFrictionSlip(i, w.front ? T.grip : T.rearGrip * hold);
+      this.vehicle.setWheelFrictionSlip(i, (w.front ? T.grip : T.rearGrip * hold) * grip);
     });
     const slip = Math.abs(this.velocity.dot(this.left));
     if (this.driver && this.wheelsDown > 2) {
@@ -261,6 +263,9 @@ export class Car {
     }
     this.vehicle.updateVehicle(TICK, undefined, groups(VEHICLE, SOLID | VEHICLE | TRAFFIC), (c) => c.parent()?.handle !== this.body.handle);
     if (this.slide > 0) this.scrub();
+    const v = this.body.linvel();
+    // With the brake on and nobody in it, a car on a curb must not creep.
+    if (!this.driver && Math.hypot(v.x, v.z) < 0.3 && this.wheelsDown > 1) this.body.setLinvel({ x: 0, y: v.y, z: 0 }, true);
     this.beforeStep.copy(this.body.linvel() as Vector3);
   }
 

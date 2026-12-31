@@ -2,11 +2,11 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
 import { TRAFFIC } from '../world/solids';
-import { Ride, SIZES } from '../vehicle/ride';
+import { Ride, SIZES, WHEEL } from '../vehicle/ride';
 import type { Random } from '../world/random';
 import type { Spot, Track } from './roads';
 
-export const WHEEL = 0.34;
+export { WHEEL };
 export const AXLE = 1.35; // from the middle of the car to either axle, for steering
 
 /** Something a driver might have to stop for, as a circle seen from above. */
@@ -28,7 +28,7 @@ const D = {
   jerk: 24, // how fast the foot moves to the brake; this is what makes drivers human
   space: 2, // gap left to the car in front when stopped
   headway: 1.1, // seconds behind the car in front
-  margin: 0.32, // room left on each side
+  margin: 0.26, // room left on each side
   crash: 1.8, // a sudden change of speed above this ends normal driving
 };
 
@@ -117,7 +117,7 @@ export class TrafficCar {
   refit(ride: Ride): void {
     this.ride = ride;
     const { length, width, height, mass, axle } = SIZES[ride.kind];
-    const van = ride.kind === 'van';
+    const van = ride.kind === 'van' || ride.kind === 'suv';
     this.halfLength = length / 2;
     this.halfWidth = width / 2;
     this.body.setAdditionalMassProperties(

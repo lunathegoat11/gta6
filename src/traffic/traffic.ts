@@ -12,8 +12,8 @@ import { Ride, TAXI, type CarKind } from '../vehicle/ride';
 import { TrafficCar, type Obstacle } from './trafficCar';
 
 const LOOK_EVERY = 6; // ticks between one driver's looks at the road
-const FLEET: CarKind[] = ['sedan', 'cab', 'sedan', 'van', 'sedan', 'cab'];
-const PAINT = [0x33527a, 0x8d3a30, 0xc9ccce, 0x35383d, 0x5b7163, 0xd8d2c2, 0x6a4a5e];
+const FLEET: CarKind[] = ['sedan', 'cab', 'suv', 'van', 'sedan', 'cab', 'coupe', 'sedan', 'suv', 'cab', 'sport', 'sedan'];
+const PAINT = [0x1c3554, 0x6e1512, 0xb4b8bc, 0x101214, 0x2c3a33, 0xd8d8d4, 0x4c5158];
 const LEFT_FOR = 60; // seconds before a car the player abandoned may disappear
 const spot: Spot = { x: 0, z: 0, dx: 0, dz: 0 };
 
@@ -61,7 +61,7 @@ export class Traffic {
     });
     for (let i = 0; i < size; i++) {
       const kind = FLEET[i % FLEET.length]!;
-      const color = kind === 'cab' ? TAXI : kind === 'van' && i % 4 !== 1 ? 0xd9d8d2 : PAINT[(i * 5) % PAINT.length]!;
+      const color = kind === 'cab' ? TAXI : kind === 'van' ? 0xd9d8d2 : PAINT[(i * 5) % PAINT.length]!;
       const car = new TrafficCar(world, new Ride(kind, color, 'stranger', i), this.rnd);
       this.listObstacles(true);
       const place = this.freeSpot(() => true);

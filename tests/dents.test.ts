@@ -4,7 +4,7 @@ import { CarBody, Garage } from '../src/vehicle/carBody';
 import { bodyworkFor } from '../src/vehicle/bodywork';
 import { Ride, SIZES, type CarKind } from '../src/vehicle/ride';
 
-const KINDS: CarKind[] = ['coupe', 'sedan', 'cab', 'van'];
+const KINDS: CarKind[] = ['coupe', 'sedan', 'cab', 'police', 'suv', 'sport', 'van'];
 
 describe('bodywork', () => {
   it.each(KINDS)('of a %s fits the car the physics knows', (kind) => {

@@ -17,6 +17,7 @@ async function watch(options: Parameters<typeof trafficScene>[0], seconds: numbe
   scene.run(seconds, (tick) => {
     each(scene, tick);
     mine.position.copy(car.position).y -= RIDE;
+    mine.upright = 1 - 2 * (car.rotation.x ** 2 + car.rotation.z ** 2);
     mine.halfWidth = car.halfWidth;
     mine.halfLength = car.halfLength;
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) deepest = Math.max(deepest, overlap(all[i]!, all[j]!));

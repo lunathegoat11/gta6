@@ -1,11 +1,32 @@
-export type CarKind = 'coupe' | 'sedan' | 'cab' | 'van';
+export type CarKind = 'coupe' | 'sedan' | 'cab' | 'police' | 'suv' | 'sport' | 'van';
 
-/** Metres and kilograms. axle is the distance from the middle to either axle; power scales the engine. */
-export const SIZES: Record<CarKind, { length: number; width: number; height: number; mass: number; axle: number; power: number }> = {
-  coupe: { length: 4.3, width: 1.8, height: 1.4, mass: 1250, axle: 1.33, power: 1 },
-  sedan: { length: 4.6, width: 1.8, height: 1.45, mass: 1200, axle: 1.4, power: 0.88 },
-  cab: { length: 4.6, width: 1.8, height: 1.45, mass: 1300, axle: 1.4, power: 0.84 },
-  van: { length: 5.4, width: 2, height: 2.3, mass: 2100, axle: 1.65, power: 0.66 },
+/** Radius of a tire, metres. */
+export const WHEEL = 0.345;
+
+interface Size {
+  length: number; width: number; height: number;
+  /** Kilograms. */
+  mass: number;
+  /** From the middle to either axle. */
+  axle: number;
+  /** Engine strength, top speed and tire grip compared with the coupe. */
+  power: number; speed: number; grip: number;
+}
+
+export const SIZES: Record<CarKind, Size> = {
+  coupe: { length: 4.72, width: 1.92, height: 1.4, mass: 1250, axle: 1.36, power: 1, speed: 1, grip: 1 },
+  sedan: { length: 4.84, width: 1.84, height: 1.47, mass: 1240, axle: 1.41, power: 0.84, speed: 0.9, grip: 1 },
+  cab: { length: 5.1, width: 1.9, height: 1.52, mass: 1450, axle: 1.45, power: 0.8, speed: 0.88, grip: 0.92 },
+  police: { length: 5.1, width: 1.9, height: 1.52, mass: 1450, axle: 1.45, power: 1.02, speed: 1.02, grip: 1.04 },
+  suv: { length: 5, width: 1.94, height: 1.92, mass: 1950, axle: 1.5, power: 0.86, speed: 0.88, grip: 0.86 },
+  sport: { length: 4.5, width: 1.88, height: 1.32, mass: 1180, axle: 1.22, power: 1.28, speed: 1.2, grip: 1.18 },
+  van: { length: 5.4, width: 2, height: 2.32, mass: 2100, axle: 1.72, power: 0.68, speed: 0.76, grip: 0.84 },
+};
+
+/** What they are called. Kept in this one place so they are easy to swap. */
+export const NAMES: Record<CarKind, string> = {
+  coupe: 'Ford Mustang', sedan: 'Toyota Camry', cab: 'Ford Crown Victoria Taxi', police: 'Ford Crown Victoria NYPD',
+  suv: 'Chevrolet Tahoe', sport: 'Porsche 911', van: 'Ford Transit',
 };
 
 export const TAXI = 0xf0b323;

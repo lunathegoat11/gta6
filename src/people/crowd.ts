@@ -6,7 +6,7 @@ import { Person, type Street } from './person';
 
 /** The clear part of the sidewalk, between the shops and the row of lamps, trees and bins. */
 const NEAR_SHOPS = HALF_Z - 3.8;
-const NEAR_CURB = HALF_Z - 1.7;
+const NEAR_CURB = HALF_Z - 2.35; // any closer and they would be kicking trash bags all day
 const END = HALF_X - 3; // how far along the block people walk before turning around
 const AROUND = 60; // metres from the player people are put
 

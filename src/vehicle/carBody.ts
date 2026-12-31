@@ -17,7 +17,7 @@ class Finish {
 
   constructor(private env: Texture | null) {
     this.glass = new MeshStandardMaterial({
-      color: 0x10181d, roughness: 0.06, metalness: 0.2, envMap: env, envMapIntensity: 1.1, transparent: true, opacity: 0.5, depthWrite: false,
+      color: 0x05080a, roughness: 0.04, metalness: 0.1, envMap: env, envMapIntensity: 1.1, transparent: true, opacity: 0.72, depthWrite: false,
     });
     this.trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, envMap: env, envMapIntensity: 0.8 });
   }
