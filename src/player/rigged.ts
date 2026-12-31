@@ -1,41 +1,82 @@
 import {
-  AnimationClip, AnimationMixer, CircleGeometry, Group, Mesh, MeshBasicMaterial, MathUtils, Quaternion, Vector3,
-  type AnimationAction, type Object3D,
+  AnimationClip, AnimationMixer, CircleGeometry, Color, Group, Material, Mesh, MeshBasicMaterial, MathUtils, Quaternion, Vector3,
+  type Object3D,
 } from 'three';
+import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
-import type { Player } from './player';
+import type { Look } from '../people/looks';
+import { RUN_SPEED, WALK_SPEED, type Player } from './player';
 
 /** Mixamo exports in centimetres; the game works in metres. */
 const SCALE = 0.01;
-const WALK_AT = 0.5; // metres per second before the walk clip takes over from idle
 const LYING = 0.2;
 
+/** The shared Mixamo character and its four clips. Loaded once, copied for everyone who needs a body. */
+export interface RigAssets {
+  model: Object3D;
+  idle: AnimationClip;
+  walk: AnimationClip;
+  run: AnimationClip;
+  fall: AnimationClip;
+}
+
+let assets: Promise<RigAssets> | null = null;
+
+/** Loads the Mixamo files. Rejects if any is missing; callers then keep the drawn figures. */
+export function loadRig(): Promise<RigAssets> {
+  assets ??= (async () => {
+    const loader = new FBXLoader();
+    const [body, idle, run, fall] = await Promise.all([
+      loader.loadAsync('/anim/xbot_walk.fbx'),
+      loader.loadAsync('/anim/idle.fbx'),
+      loader.loadAsync('/anim/run.fbx'),
+      loader.loadAsync('/anim/fall.fbx'),
+    ]);
+    const walk = body.animations[0];
+    const [i, r, f] = [idle.animations[0], run.animations[0], fall.animations[0]];
+    if (!walk || !i || !r || !f) throw new Error('Mixamo clip missing');
+    body.scale.setScalar(SCALE);
+    return { model: body, idle: i, walk, run: r, fall: f };
+  })();
+  assets.catch(() => { assets = null; });
+  return assets;
+}
+
 /**
- * The player as a rigged Mixamo character. Same surface as Figure, so the game can swap between them.
- * Plays the walk clip while moving and the idle clip while standing. Falls back to nothing if the files fail to load.
+ * A rigged Mixamo character. Same surface as Figure, so the game can swap between them.
+ * Blends idle, walk and run by speed, and the falling clip while in the air.
  */
 export class RiggedFigure {
   readonly root = new Group();
   readonly shadow: Mesh;
   private mixer: AnimationMixer;
-  private walk: AnimationAction;
-  private idle: AnimationAction;
+  private idle;
+  private walk;
+  private run;
+  private fall;
   private facing: number;
   private drawnY: number | null = null;
   private effort = 0;
+  private air = 0;
   private lying = new Quaternion();
   private middle = new Vector3();
+  private up = new Vector3(0, 1, 0);
 
-  private constructor(model: Object3D, walkClip: AnimationClip, idleClip: AnimationClip, facing: number) {
-    model.scale.setScalar(SCALE);
+  /** A body of its own, tinted by look: coat colour for the body, trouser colour for the joints. */
+  constructor(rig: RigAssets, facing: number, look?: Look) {
+    const model = cloneRig(rig.model);
+    if (look) tint(model, look);
     this.root.add(model);
     this.facing = facing;
     this.mixer = new AnimationMixer(model);
-    this.walk = this.mixer.clipAction(walkClip);
-    this.idle = this.mixer.clipAction(idleClip);
-    this.walk.play();
-    this.idle.play();
-    this.walk.setEffectiveWeight(0);
+    this.idle = this.mixer.clipAction(rig.idle);
+    this.walk = this.mixer.clipAction(rig.walk);
+    this.run = this.mixer.clipAction(rig.run);
+    this.fall = this.mixer.clipAction(rig.fall);
+    for (const action of [this.idle, this.walk, this.run, this.fall]) {
+      action.play();
+      action.setEffectiveWeight(0);
+    }
     this.idle.setEffectiveWeight(1);
     this.shadow = new Mesh(
       new CircleGeometry(0.45, 20).rotateX(-Math.PI / 2),
@@ -43,17 +84,7 @@ export class RiggedFigure {
     );
   }
 
-  /** Loads the skinned walk file and the idle clip. Rejects if either fails, and the caller keeps the old figure. */
-  static async load(facing: number): Promise<RiggedFigure> {
-    const loader = new FBXLoader();
-    const [skinned, idle] = await Promise.all([loader.loadAsync('/anim/xbot_walk.fbx'), loader.loadAsync('/anim/idle.fbx')]);
-    const walkClip = skinned.animations[0];
-    const idleClip = idle.animations[0];
-    if (!walkClip || !idleClip) throw new Error('Mixamo clip missing');
-    return new RiggedFigure(skinned, walkClip, idleClip, facing);
-  }
-
-  /** Standing or walking. at is the smoothed position between physics ticks; ground is the height below it. */
+  /** Standing, walking, running or falling. at is the smoothed position between physics ticks; ground is the height below it. */
   update(player: Player, at: Vector3, ground: number, dt: number): void {
     const { velocity: v, grounded } = player;
     const speed = player.actual.length();
@@ -64,14 +95,20 @@ export class RiggedFigure {
     }
     this.drawnY = this.drawnY === null || !grounded ? at.y : MathUtils.damp(this.drawnY, at.y, 22, dt);
     this.effort = MathUtils.damp(this.effort, speed, 12, dt);
-    const walking = MathUtils.smoothstep(this.effort, WALK_AT * 0.5, WALK_AT * 1.5);
-    this.walk.setEffectiveWeight(walking);
-    this.idle.setEffectiveWeight(1 - walking);
-    // Walk speed follows how fast they are going, so the feet keep up with the ground.
-    this.walk.timeScale = MathUtils.clamp(this.effort / 1.4, 0.6, 2.2);
+    this.air = MathUtils.damp(this.air, grounded ? 0 : 1, 14, dt);
+    const moving = MathUtils.smoothstep(this.effort, WALK_SPEED * 0.4, WALK_SPEED);
+    const running = MathUtils.smoothstep(this.effort, WALK_SPEED, RUN_SPEED);
+    const ground_ = 1 - this.air;
+    this.idle.setEffectiveWeight((1 - moving) * ground_);
+    this.walk.setEffectiveWeight(moving * (1 - running) * ground_);
+    this.run.setEffectiveWeight(running * ground_);
+    this.fall.setEffectiveWeight(this.air);
+    // Feet keep pace with the ground covered.
+    this.walk.timeScale = MathUtils.clamp(this.effort / WALK_SPEED, 0.5, 1.6);
+    this.run.timeScale = MathUtils.clamp(this.effort / RUN_SPEED, 0.7, 1.4);
     this.mixer.update(dt);
     this.root.position.set(at.x, this.drawnY, at.z);
-    this.root.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), this.facing);
+    this.root.quaternion.setFromAxisAngle(this.up, this.facing);
     this.placeShadow(at, ground);
   }
 
@@ -91,4 +128,18 @@ export class RiggedFigure {
     this.shadow.scale.setScalar(1 + lift * 0.3);
     (this.shadow.material as MeshBasicMaterial).opacity = 0.34 / (1 + lift * 1.5);
   }
+}
+
+/** Gives a copied body its own materials, so one person's colours never change another's. */
+function tint(model: Object3D, look: Look): void {
+  model.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const copy = (m: Material): Material & { color?: Color } => m.clone() as Material & { color?: Color };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of list as (Material & { color?: Color })[]) {
+      m.color?.set(m.name.includes('Joints') ? look.pants : look.coat);
+    }
+  });
 }

@@ -12,7 +12,7 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
-import { RiggedFigure } from './player/rigged';
+import { loadRig, RiggedFigure, type RigAssets } from './player/rigged';
 import { PLAYER_LOOK, strangerLook } from './people/looks';
 import type { Command, Player } from './player/player';
 import { Simulation } from './simulation';
@@ -63,7 +63,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const garage = new Garage(streetReflection(renderer));
   let figure: Figure | RiggedFigure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
   /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
-  const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure>());
+  const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure | RiggedFigure>());
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
@@ -71,10 +71,13 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const effects = new CrashEffects();
   const feel = new CrashFeel();
   // The player's body is a rigged Mixamo character once its files load; until then the drawn figure stays.
-  RiggedFigure.load(FACING_WEST + Math.PI).then((rig) => {
+  let rig: RigAssets | null = null;
+  loadRig().then((loaded) => {
+    rig = loaded;
+    const body = new RiggedFigure(loaded, FACING_WEST + Math.PI, PLAYER_LOOK);
     scene.remove(figure.root, figure.shadow);
-    figure = rig;
-    scene.add(rig.root, rig.shadow);
+    figure = body;
+    scene.add(body.root, body.shadow);
   }).catch(() => { /* keep the drawn figure */ });
   const blood = new Blood();
   scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh);
@@ -282,7 +285,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       const look = strangerLook(p.face);
       let f = looks.get(look);
       if (!f) {
-        looks.set(look, (f = new Figure(0, look)));
+        looks.set(look, (f = rig ? new RiggedFigure(rig, 0, look) : new Figure(0, look)));
         scene.add(f.root, f.shadow);
       }
       f.root.visible = f.shadow.visible = true;
