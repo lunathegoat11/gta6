@@ -1,6 +1,6 @@
 import { MathUtils, Vector3, type BufferAttribute, type BufferGeometry } from 'three';
 
-const DEEPEST = 0.5; // metres any point can move in total, so wheels and cabin stay clear
+const DEEPEST = 0.62; // metres any point can move in total, so wheels and cabin stay clear
 
 /** Remembers how a car's bodywork looked when new, and pushes points in where it gets hit. */
 export class Dents {
@@ -19,8 +19,9 @@ export class Dents {
 
   /** point and direction are in the car's own frame; direction is the way the metal gets pushed. */
   hit(point: Vector3, direction: Vector3, strength: number, spread: number): void {
-    const depth = Math.min(DEEPEST, strength * 0.027);
-    const radius = 0.4 + strength * 0.028;
+    // A tap leaves a mark, a wreck folds the front.
+    const depth = Math.min(DEEPEST, 0.012 * strength + 0.0021 * strength * strength);
+    const radius = 0.26 + Math.min(20, strength) * 0.047;
     this.parts.forEach((g, part) => {
       const position = g.getAttribute('position') as BufferAttribute;
       const color = g.hasAttribute('color') ? (g.getAttribute('color') as BufferAttribute) : null;

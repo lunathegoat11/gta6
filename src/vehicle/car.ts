@@ -32,7 +32,12 @@ export const TUNING = {
   catchSlide: 5, // how firmly the car straightens once its tires grip again
   spring: 32,
   minorHit: 1.2, // speed change below this does no harm, metres per second
-  fragility: 0.0016, // health lost per (m/s)²: a wall at 12 mph costs 5%, two at 50 mph and it burns
+  // Health lost per (m/s)² beyond a knock the bumper takes. Into a wall: nothing at 5 mph, 3% at 20, a third at 40, most of it at 60.
+  fragility: 0.0015,
+  bumper: 1.6,
+  crashTime: 0.13, // seconds that count as one crash
+  belt: 7, // m/s of a crash that the driver walks away from unhurt
+  injury: 0.0013, // health lost by the driver per (m/s)² beyond that
   tipFrom: 7, // hits harder than this at a corner lift that side of the car
   tip: 0.7, // share of the hit turned into lift
   limp: 0.45, // engine power left when wrecked
@@ -101,6 +106,13 @@ export class Car {
   exploded = false;
   /** Hits taken this tick. Emptied by the next one. */
   readonly impacts: Impact[] = [];
+  /** What this tick's crash costs whoever sits inside, in health. */
+  whiplash = 0;
+  /** Velocity just before the crash. */
+  readonly beforeCrash = new Vector3();
+  /** The crash under way: how much speed it has taken so far, and for how long it has been going on. */
+  crash = 0;
+  private crashFor = Infinity;
   /** Set while bodywork is grinding along something: how fast, and where. */
   scrapeSpeed = 0;
   readonly scrapeAt = new Vector3();
@@ -191,6 +203,8 @@ export class Car {
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
     this.impacts.length = 0;
+    this.whiplash = 0;
+    this.crashFor += TICK;
     const T = TUNING;
     const { throttle, steer, handbrake } = this.driver ?? PARKED;
     const { speed: quick, grip } = SIZES[this.ride.kind];
@@ -367,8 +381,21 @@ export class Car {
     this.body.applyTorqueImpulse(this.push, true);
   }
 
+  /**
+   * One crash takes a few ticks, and what counts is the speed lost over all of them: twice as fast is
+   * more than four times as bad.
+   */
   private hurt(strength: number): void {
-    this.ride.hurt(TUNING.fragility * strength * strength);
+    const T = TUNING;
+    if (this.crashFor > T.crashTime) {
+      this.crash = this.crashFor = 0;
+      this.beforeCrash.copy(this.beforeStep);
+    }
+    const before = this.crash;
+    this.crash += strength;
+    const cost = (from: number, by: number) => by * (Math.max(0, this.crash - from) ** 2 - Math.max(0, before - from) ** 2);
+    this.ride.hurt(cost(T.bumper, T.fragility));
+    this.whiplash += cost(T.belt, T.injury);
   }
 
   /** Lost speed from breaking or throwing something light, which Rapier isn't asked to work out. */
@@ -377,7 +404,7 @@ export class Car {
     this.body.applyImpulse(this.push, true);
     this.beforeStep.copy(this.body.linvel() as Vector3);
     if (speed < 0.5) return;
-    this.hurt(speed * 4);
+    this.ride.hurt(0.0016 * (speed * 4) ** 2);
     this.impacts.push({ point: point.clone(), direction: direction.clone().negate(), strength: speed * 4, spread: 0 });
   }
 

@@ -340,7 +340,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       for (const impact of car.impacts) {
         effects.hit(impact, car.velocity, car.ride.color, groundBelow(impact.point, 0.1));
         carModel.crumple(impact, car);
-        sound.crash(impact.point, camera, impact.strength);
+        sound.crash(impact.point, camera, Math.max(impact.strength, car.crash));
         if (sim.driving) feel.hit(impact.strength);
       }
       for (const crash of traffic.crashes) {
@@ -447,7 +447,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, Sound } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   update(0);

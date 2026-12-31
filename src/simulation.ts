@@ -262,8 +262,23 @@ export class Simulation {
     car.read();
     props.read();
     traffic.read();
+    if (this.driving && car.whiplash > 0) this.jolt(car.whiplash);
     const worst = Math.max(0, ...car.impacts.map((i) => i.strength), ...traffic.crashes.map((c) => c.strength));
     if (worst > 5) this.alarm('crash', (traffic.crashes[0]?.point ?? car.position).clone());
+  }
+
+  /** A crash hurts whoever drives. If it kills them, they go through the windshield. */
+  private jolt(harm: number): void {
+    const { car, player } = this;
+    if (harm > 0.12) this.spills.push({ at: car.position.clone().setY(car.position.y - RIDE), size: 0.3 });
+    player.hurt(harm);
+    if (player.health > 0) return;
+    const over = car.position.clone().addScaledVector(car.forward, car.halfLength * 0.4).setY(car.position.y + 0.9);
+    this.driving = false;
+    car.driver = null;
+    car.ride.occupant = null;
+    player.placeAt(over);
+    player.knockDown(car.beforeCrash.clone().multiplyScalar(0.45).setY(3.4), 1);
   }
 
   /** Raises, aims and fires whatever the player holds. */

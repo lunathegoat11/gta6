@@ -1,5 +1,6 @@
 import { MathUtils, Vector3, type Camera } from 'three';
 import { Random } from '../world/random';
+import { WEIGHTS, crashNoise, explosionNoise, type Stereo, type Weight } from './noises';
 
 /** A sound that goes on and moves about: how loud it is follows from how far away it is. */
 interface Voice { gain: GainNode; pan: StereoPannerNode; pitch: AudioParam[]; filter: BiquadFilterNode }
@@ -8,8 +9,7 @@ const SIRENS = 2;
 
 /** Everything one hears, made from oscillators and noise. Nothing is downloaded. */
 export class Sound {
-  private ctx = new AudioContext();
-  private master = this.ctx.createGain();
+  private master: GainNode;
   private noise: AudioBuffer;
   private sirens: Voice[] = [];
   private engine: Voice;
@@ -20,17 +20,33 @@ export class Sound {
   private to = new Vector3();
   private rnd = new Random(12);
   private lastCrash = 0;
+  private lastWeight = 0;
+  private blasts: AudioBuffer[];
+  private crashes: AudioBuffer[][];
 
-  constructor() {
-    const { ctx, master } = this;
+  /** Another context than the speakers' lets a test listen to it. */
+  constructor(private ctx: AudioContext | OfflineAudioContext = new AudioContext()) {
+    const master = (this.master = ctx.createGain());
     const limit = ctx.createDynamicsCompressor();
-    limit.threshold.value = -14;
-    limit.ratio.value = 8;
+    // Only catches peaks. Any lower and a tap would come out as loud as a wreck.
+    limit.threshold.value = -5;
+    limit.knee.value = 4;
+    limit.ratio.value = 14;
+    limit.attack.value = 0.001;
+    limit.release.value = 0.16;
     master.gain.value = 0.55;
     master.connect(limit).connect(ctx.destination);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = this.rnd.range(-1, 1);
+
+    const keep = (sound: Stereo): AudioBuffer => {
+      const b = ctx.createBuffer(2, sound[0].length, ctx.sampleRate);
+      sound.forEach((c, i) => b.getChannelData(i).set(c));
+      return b;
+    };
+    this.blasts = [3, 8].map((seed) => keep(explosionNoise(ctx.sampleRate, seed)));
+    this.crashes = WEIGHTS.map((_, w) => [1, 2, 3].map((seed) => keep(crashNoise(ctx.sampleRate, w as Weight, w * 10 + seed))));
 
     // The city never goes quiet: a low rumble with a little air in it.
     for (const [cut, level] of [[110, 0.16], [900, 0.012]] as const) {
@@ -88,7 +104,7 @@ export class Sound {
 
   /** Browsers only let a page make noise once the player has pressed something. */
   wake(): void {
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx instanceof AudioContext && this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
   /** How loud something at a place is, and from which side it comes. */
@@ -172,7 +188,7 @@ export class Sound {
   /** deep is 1 for a pistol, more for heavier guns. */
   shot(at: Vector3, camera: Camera, deep = 1): void {
     const { loud: near, side, far } = this.place(at, camera, 26);
-    const loud = near * Math.min(1.25, 0.75 + deep * 0.25);
+    const loud = near * Math.min(1.25, 0.75 + deep * 0.25) * 2.6;
     const late = far / 340;
     this.burst(late, 0.05, 9000, 1800, 0.9 * loud, side); // the crack, the body, then the street answering
     this.burst(late, 0.2 + deep * 0.05, 2600 / deep, 240 / deep, 0.75 * loud, side);
@@ -180,15 +196,36 @@ export class Sound {
     this.burst(late + 0.09, 0.75, 900, 160, 0.16 * Math.sqrt(loud), -side * 0.5);
   }
 
+  /** Plays one of the big noises from a place. Distance takes the high notes first, and sound takes its time. */
+  private play(what: AudioBuffer, at: Vector3, camera: Camera, reach: number, level: number, pitch: number): void {
+    const { ctx } = this;
+    const { loud, side, far } = this.place(at, camera, reach);
+    if (loud * level < 0.004) return;
+    const source = ctx.createBufferSource();
+    source.buffer = what;
+    source.playbackRate.value = pitch;
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass';
+    air.frequency.value = Math.max(320, 19000 / (1 + (far / 38) ** 1.5));
+    const g = ctx.createGain();
+    g.gain.value = level * loud;
+    const p = ctx.createStereoPanner();
+    p.pan.value = side * 0.8;
+    source.connect(air).connect(g).connect(p).connect(this.master);
+    source.start(ctx.currentTime + far / 340);
+  }
+
   /** strength is a change of speed in metres per second. */
   crash(at: Vector3, camera: Camera, strength: number): void {
-    if (this.time - this.lastCrash < 0.07 || strength < 1.2) return;
-    this.lastCrash = this.time;
-    const { loud, side } = this.place(at, camera, 24);
-    const hard = Math.min(1, strength / 14);
-    this.thump(0, 120, 38, 0.16 + hard * 0.14, (0.3 + hard * 0.6) * loud);
-    this.burst(0, 0.12 + hard * 0.3, 3800, 300, (0.18 + hard * 0.6) * loud, side);
-    if (hard > 0.35) for (let i = 0; i < 6; i++) this.burst(0.04 + i * this.rnd.range(0.02, 0.07), 0.05, 7500, 5200, 0.16 * hard * loud, side, 'highpass'); // glass
+    if (strength < 1) return;
+    let weight = 0;
+    WEIGHTS.forEach((from, w) => { if (strength >= from) weight = w; });
+    // One crash takes several ticks. Only something heavier than what is already heard gets through.
+    if (this.time - this.lastCrash < 0.25 && weight <= this.lastWeight) return;
+    [this.lastCrash, this.lastWeight] = [this.time, weight];
+    const from = WEIGHTS[weight]!;
+    const share = Math.min(1, (strength - from) / ((WEIGHTS[weight + 1] ?? 30) - from));
+    this.play(this.rnd.pick(this.crashes[weight]!), at, camera, 14 + weight * 9, (0.75 + share * 0.35) * 1.5, this.rnd.range(0.93, 1.07) - weight * 0.02);
   }
 
   /** An empty gun, or one being loaded. */
@@ -209,9 +246,6 @@ export class Sound {
   }
 
   explosion(at: Vector3, camera: Camera): void {
-    const { loud, side } = this.place(at, camera, 60);
-    this.thump(0, 95, 24, 0.9, 1.1 * loud);
-    this.burst(0, 1.6, 2800, 70, 1.1 * loud, side);
-    this.burst(0.25, 2.4, 700, 50, 0.5 * loud, -side);
+    this.play(this.rnd.pick(this.blasts), at, camera, 85, 2.1, this.rnd.range(0.9, 1.04));
   }
 }

@@ -600,7 +600,7 @@ export class TrafficCar {
     // Police drive on after knocks that would shake anyone else.
     if (this.hit > (this.state === 'chasing' ? D.crash * 2.6 : D.crash)) {
       this.hitFrom.set(x / this.hit, 0, z / this.hit);
-      this.ride.hurt(0.0024 * this.hit * this.hit);
+      this.ride.hurt((this.patrol ? 0.0045 : 0.009) * Math.max(0, this.hit - 1.6) ** 2);
       this.letGo();
       return;
     }
