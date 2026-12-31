@@ -6,7 +6,7 @@ Overnight build of Crosstown, working in small steps with one commit per step. N
 
 1. **18+ warning screen.** Works. Shown on every visit; Enter is the only way in.
 2. **City block.** Works. One block, sidewalks, shops, litter bins, parked cars, traffic lights.
-3. **Walking character with a follow camera.** Works. Still the procedural figure, not a Mixamo rig yet (see below).
+3. **Walking character with a follow camera.** Works. The player is now a Mixamo rig (X Bot) with a walk and an idle clip. If the files fail to load, the old drawn figure stays. Crowd people still use the drawn figure.
 4. **Driving with Rapier.** Works. Handbrake, skids, drifting, crashes, dents, fire, and carjacking from the earlier steps.
 5. **Pedestrians who flee and dodge.** Done (commit "Pedestrians: a crowd walks..."). Ten people walk the sidewalks, step out of the way of cars coming toward them, and run from fast traffic. Checked in a browser: a walker ran about 45 m from a car driving at them.
 6. **Police chase.** In progress. Crimes (stealing a car, running someone down) raise a 1 to 3 star wanted level shown top right. Police cars take the nearest traffic cars, repaint them navy, and drive at you. Stars drop away after 30 s with no new crime. Verified in a browser: two police cars took up the chase and closed in on the player, and when the stars cleared they stopped.
@@ -15,11 +15,11 @@ Overnight build of Crosstown, working in small steps with one commit per step. N
 
 ## What is broken or missing
 
-- **Mixamo animations are not in.** The Mixamo tool is logged in and has a rig (X Bot) loaded, but I have not downloaded an animation or wired an FBX loader yet. The walk is still the old procedural figure.
+- **The Mixamo character is Mixamo's default red X Bot.** It is a placeholder body with no clothes, the crowd still uses the drawn figures, and there are no running, jumping or knocked-out clips yet. Knocked out is a lying pose from the drawn figure's logic, not a clip. I also did not check the facing against the walk direction in a browser.
 - Police cars have no siren or light bar. They are just navy. Police on foot do not exist yet.
 - The police cars drive straight at you and do not turn into streets; a wall or building can hold them up.
 - The frame rate in this sandbox is software GL, so the FPS counter here means nothing. Check FPS on the MacBook Air yourself.
-- Frame cost in busy scenes was about 115 to 150 draw calls and 290,000 triangles at last check, inside the budget of 300 draw calls and 500,000 triangles.
+- Frame cost in a quiet street was 215 draw calls and about 333,000 triangles in the last check, inside the budget of 300 draw calls and 500,000 triangles. Busy scenes with a chase may be higher, so check the counter there.
 
 ## How to run it
 

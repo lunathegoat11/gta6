@@ -12,6 +12,7 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
+import { RiggedFigure } from './player/rigged';
 import { PLAYER_LOOK, strangerLook } from './people/looks';
 import type { Command, Player } from './player/player';
 import { Simulation } from './simulation';
@@ -60,7 +61,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
   const { props, player, car, traffic, people } = sim;
   const garage = new Garage(streetReflection(renderer));
-  const figure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
+  let figure: Figure | RiggedFigure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
   /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
   const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure>());
   const trafficModel = new TrafficModel(traffic.cars, garage);
@@ -69,6 +70,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
+  // The player's body is a rigged Mixamo character once its files load; until then the drawn figure stays.
+  RiggedFigure.load(FACING_WEST + Math.PI).then((rig) => {
+    scene.remove(figure.root, figure.shadow);
+    figure = rig;
+    scene.add(rig.root, rig.shadow);
+  }).catch(() => { /* keep the drawn figure */ });
   const blood = new Blood();
   scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh);
 
@@ -156,7 +163,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (active && !sim.driving && input.takePress('Space')) player.jump();
   };
 
-  const drawPerson = (f: Figure, who: Player, blend: number, dt: number) => {
+  const drawPerson = (f: Figure | RiggedFigure, who: Player, blend: number, dt: number) => {
     drawn.lerpVectors(who.previous, who.feet, blend);
     if (who.posture === 'up') return f.update(who, drawn, groundBelow(drawn, 0.5), dt);
     drawnTurn.slerpQuaternions(who.previousRotation, who.rotation, blend);
