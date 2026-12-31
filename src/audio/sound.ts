@@ -1,6 +1,6 @@
 import { MathUtils, Vector3, type Camera } from 'three';
 import { Random } from '../world/random';
-import { WEIGHTS, crashNoise, explosionNoise, type Stereo, type Weight } from './noises';
+import { WEIGHTS, crashNoise, explosionNoise, rotorNoise, type Stereo, type Weight } from './noises';
 
 /** A sound that goes on and moves about: how loud it is follows from how far away it is. */
 interface Voice { gain: GainNode; pan: StereoPannerNode; pitch: AudioParam[]; filter: BiquadFilterNode }
@@ -12,6 +12,7 @@ export class Sound {
   private master: GainNode;
   private noise: AudioBuffer;
   private sirens: Voice[] = [];
+  private rotors: { gain: GainNode; pan: StereoPannerNode; air: BiquadFilterNode }[];
   private engine: Voice;
   private tires: Voice;
   private muted = false;
@@ -47,6 +48,21 @@ export class Sound {
     };
     this.blasts = [3, 8].map((seed) => keep(explosionNoise(ctx.sampleRate, seed)));
     this.crashes = WEIGHTS.map((_, w) => [1, 2, 3].map((seed) => keep(crashNoise(ctx.sampleRate, w as Weight, w * 10 + seed))));
+
+    const chop = keep(rotorNoise(ctx.sampleRate));
+    this.rotors = [1, 0.94].map((pitch) => {
+      const source = ctx.createBufferSource();
+      source.buffer = chop;
+      source.loop = true;
+      source.playbackRate.value = pitch;
+      const air = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const pan = ctx.createStereoPanner();
+      source.connect(air).connect(gain).connect(pan).connect(master);
+      source.start();
+      return { gain, pan, air };
+    });
 
     // The city never goes quiet: a low rumble with a little air in it.
     for (const [cut, level] of [[110, 0.16], [900, 0.012]] as const) {
@@ -116,7 +132,7 @@ export class Sound {
   }
 
   /** Each frame. sirens are the places of patrol cars at work. car is null while the player walks. */
-  update(camera: Camera, dt: number, sirens: readonly Vector3[], car: { speed: number; throttle: number; skid: number; power: number } | null): void {
+  update(camera: Camera, dt: number, sirens: readonly Vector3[], copters: readonly Vector3[], car: { speed: number; throttle: number; skid: number; power: number } | null): void {
     this.time += dt;
     const now = this.ctx.currentTime;
     const near = [...sirens].sort((a, b) => a.distanceToSquared(camera.position) - b.distanceToSquared(camera.position));
@@ -135,6 +151,13 @@ export class Sound {
       v.filter.frequency.setTargetAtTime(700 + 2400 * loud, now, 0.1);
       v.gain.gain.setTargetAtTime(0.13 * loud * (i ? 0.7 : 1), now, 0.08);
       v.pan.pan.setTargetAtTime(side, now, 0.08);
+    });
+    this.rotors.forEach((r, i) => {
+      const at = copters[i];
+      const { loud, side, far } = at ? this.place(at, camera, 62) : { loud: 0, side: 0, far: 0 };
+      r.gain.gain.setTargetAtTime(at ? 0.75 * loud : 0, now, 0.15);
+      r.pan.pan.setTargetAtTime(side * 0.7, now, 0.1);
+      r.air.frequency.setTargetAtTime(Math.max(260, 5200 / (1 + (far / 70) ** 2)), now, 0.15);
     });
     const { engine, tires } = this;
     if (car) {

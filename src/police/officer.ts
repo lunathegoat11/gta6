@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
+import { SPECIAL } from '../people/looks';
 import { clearest } from '../people/person';
 import { Player, type Command } from '../player/player';
 import type { TrafficCar } from '../traffic/trafficCar';
@@ -38,6 +39,8 @@ export class Officer {
   /** Seconds since they got out. */
   age = 0;
   face = 0;
+  /** Special unit: rifle, armor, and quicker on the trigger. */
+  swat = false;
   /** They pull the trigger this tick. */
   fires = false;
   private down = 0;
@@ -53,13 +56,15 @@ export class Officer {
     this.ticks = number * 3;
   }
 
-  appear(car: TrafficCar, at: Vector3): void {
+  appear(car: TrafficCar, at: Vector3, swat = false): void {
+    this.swat = swat;
+    this.body.gun = swat ? 'rifle' : 'pistol';
     this.active = true;
     this.car = car;
     this.duty = 'hunt';
     this.age = this.down = this.lost = 0;
     this.trigger = -0.5;
-    this.face = this.number;
+    this.face = this.number + (swat ? SPECIAL : 0);
     this.sees = false;
     this.body.health = 1;
     this.body.wounds.length = 0;
@@ -111,7 +116,7 @@ export class Officer {
     if (shoot) {
       body.turnTo(Math.atan2(target!.x - body.feet.x, target!.z - body.feet.z));
       if (body.aiming === 1) this.trigger += TICK;
-      if (this.trigger > haste) {
+      if (this.trigger > (this.swat ? haste * 0.42 : haste)) {
         this.trigger = -(this.number % 3) * 0.12;
         this.fires = true;
       }

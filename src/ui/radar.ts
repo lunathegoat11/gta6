@@ -74,7 +74,11 @@ export class Radar {
     if (police.stars > 0) {
       const red = Math.floor(this.time * 5) % 2 === 0;
       for (const c of police.cars) dot(c.position.x, c.position.z, 5, red ? '#ff3b30' : '#3b82ff');
-      for (const o of police.officers) if (o.able) dot(o.body.feet.x, o.body.feet.z, 3, '#8fb6ff');
+      for (const o of police.officers) if (o.able) dot(o.body.feet.x, o.body.feet.z, 3, o.swat ? '#ffffff' : '#8fb6ff');
+      for (const h of police.helicopters) if (h.state === 'flying') {
+        dot(h.position.x, h.position.z, 7.5, red ? '#ff3b30' : '#3b82ff');
+        dot(h.position.x, h.position.z, 3.5, '#ffffff');
+      }
     }
     ctx.translate(at.x, at.z);
     ctx.rotate(-heading);

@@ -123,7 +123,7 @@ export class CrashEffects {
     this.spin.set(rnd.range(-20, 20), rnd.range(-20, 20), 0);
     if (!pellet) this.debris.throw(from, this.v.set(-way.z * 1.7, 1.9, way.x * 1.7), this.spin, 0.045, 0.016, 0.016, BRASS, ground, 6);
     if (hit === 'player' || hit === 'person') {
-      for (let i = 0; i < (pellet ? 3 : 7); i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.03, ground, 5);
+      for (let i = 0; i < (pellet ? 3 : 7); i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.013, ground, 2.5);
       this.mist(to, way, pellet ? 2 : 6, ground);
       return;
     }

@@ -5,7 +5,7 @@ import {
 import type { TrafficCar } from '../traffic/trafficCar';
 
 /** Where the red and the blue lamp sit: across, up, along. */
-const ROOF = { police: [0.3, 1.6, -0.35], suv: [0.34, 1.72, 0.52] } as const;
+const ROOF = { police: [0.3, 1.6, -0.35], suv: [0.34, 1.72, 0.52], van: [0.5, 2.36, 0.9] } as const;
 const RED = new Color(1, 0.05, 0.02);
 const BLUE = new Color(0.06, 0.18, 1);
 
@@ -70,7 +70,7 @@ export class LightBars {
         for (const mesh of [this.lamps, this.flares, this.pools]) for (const s of [0, 1]) mesh.setMatrixAt(i * 2 + s, this.none);
         return;
       }
-      const [x, y, z] = ROOF[car.ride.kind === 'suv' ? 'suv' : 'police'];
+      const [x, y, z] = ROOF[car.ride.kind === 'suv' || car.ride.kind === 'van' ? car.ride.kind : 'police'];
       this.turn.slerpQuaternions(car.previousRotation, car.rotation, blend);
       for (const s of [0, 1]) {
         const power = this.strobe(s, i);

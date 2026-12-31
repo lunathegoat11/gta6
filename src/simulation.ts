@@ -337,15 +337,23 @@ export class Simulation {
       way.y += this.luck.range(-stray, stray) * 0.8;
       way.z += this.luck.range(-stray, stray);
       way.normalize();
-      const { far, normal, body, head, thing } = fly(world, from, way, spec.range, bodies);
-      const shot: Shot = { from, to: from.clone().addScaledVector(way, far), normal, hit: normal ? 'wall' : null };
+      let { far, normal, body, head, thing } = fly(world, from, way, spec.range, bodies);
+      const copter = this.police.helicopters.find((h) => (h.hitBy(from, way, far) ?? Infinity) < far);
+      if (copter) {
+        far = copter.hitBy(from, way, far)!;
+        [normal, body, thing] = [way.clone().negate(), null, undefined];
+        copter.hurt(spec.harm * 0.1);
+        shotOfficer = true;
+        if (copter.state === 'falling') this.reputation.did('killing an officer');
+      }
+      const shot: Shot = { from, to: from.clone().addScaledVector(way, far), normal, hit: copter ? 'car' : normal ? 'wall' : null };
       if (i > 0) shot.pellet = true;
       const harm = spec.harm * (head ? 3 : 1);
       const officer = this.police.officers.find((o) => o.body === body);
       const person = this.everyone.find((p) => p.body === body);
       if (officer) {
         // Vests take a part of it.
-        const hurt = head ? harm : harm * 0.65;
+        const hurt = officer.swat ? harm * (head ? 0.6 : 0.3) : head ? harm : harm * 0.65;
         const alive = officer.body.health > 0;
         if (officer.body.posture !== 'out') {
           if (officer.body.health <= hurt) officer.body.knockDown(new Vector3(way.x * 2.2, 1.3, way.z * 2.2), 1);
@@ -549,6 +557,23 @@ export class Simulation {
     return this.everyone.some((p) => p.active && p.body.posture === 'up' && p.body.feet.distanceTo(at) < WITNESS * 1.4 && clearLine(this.world, p.body.feet, at));
   }
 
+  private sinceLook = 0;
+  /** The more stars, the more people nearby know the face, and tell the police where it went. */
+  private recognised(stars: number): void {
+    const at = this.driving ? this.car.position : this.player.feet;
+    const range = [0, 7, 13, 20, 28, 36][stars]! * (this.driving ? 0.6 : 1);
+    let told = false;
+    for (const p of this.everyone) {
+      const { feet, heading } = p.body;
+      const far = feet.distanceTo(at);
+      if (!p.active || far > range) continue;
+      // They have to be looking, unless it happens right next to them.
+      if (far > 4 && p.state === 'walk' && (at.x - feet.x) * Math.sin(heading) + (at.z - feet.z) * Math.cos(heading) < 0.2 * far) continue;
+      if (clearLine(this.world, feet, at) && p.recognise(at, stars)) told = true;
+    }
+    if (told) this.police.wanted.pointed(at);
+  }
+
   /** The police do their part, and what they do to the player happens. */
   private enforce(): void {
     const { police, player, car, world, driving } = this;
@@ -557,7 +582,9 @@ export class Simulation {
         if (c.hit > 3 && car.impacts.length > 0 && c.position.distanceTo(car.position) < 6 && car.speed > 6) police.report('hit a patrol car', car.position, car.ride);
       }
     }
+    if (police.stars > 0 && ++this.sinceLook % 20 === 0) this.recognised(police.stars);
     police.tick({ world, player, car, driving });
+    for (const h of police.helicopters) if (h.crashed) this.blow(h.position.clone().setY(h.position.y - 0.8), h.ride, null, true);
     this.shots.push(...police.shots);
     if (police.shots.length) this.alarm('gunshot', police.shots[0]!.from.clone());
     const out = player.posture === 'out' && !this.driving;
@@ -583,10 +610,9 @@ export class Simulation {
 
   /** Throws and hurts everything near a car that blew up. */
   private explode(source: Car | TrafficCar): void {
-    const { player, car, traffic, props } = this;
+    const { player, car } = this;
     const at = source.position.clone();
     if (source === car) at.y -= RIDE;
-    this.blasts.push({ at, ride: source.ride });
     const blame = source === car || this.riddled.has(source.ride);
     if (source === car && this.driving) {
       // Too late to get out.
@@ -596,6 +622,13 @@ export class Simulation {
       player.knockDown(new Vector3(car.velocity.x, 9, car.velocity.z), 1);
     }
     source.ride.occupant = null;
+    this.blow(at, source.ride, source, blame);
+  }
+
+  /** An explosion at a place on the ground. source is the car it came from, if any; blame says it is the player's doing. */
+  private blow(at: Vector3, ride: Ride, source: Car | TrafficCar | null, blame: boolean): void {
+    const { player, car, traffic, props } = this;
+    this.blasts.push({ at, ride });
     const shove = (to: Vector3, most: number): number => {
       this.push.copy(to).sub(at).setY(0);
       const far = this.push.length();

@@ -98,7 +98,7 @@ const torso: Follow = (_x, y) => {
   return { Hips: 1 - a, Spine: a * (1 - b), Spine1: b * (1 - c), Spine2: c };
 };
 
-function head({ skin, hair, hat, long, uniform }: Look): BufferGeometry[] {
+function head({ skin, hair, hat, long, uniform, swat }: Look): BufferGeometry[] {
   // Modelled with the chin at 1.55 m, then made a little larger and set on the neck.
   const on = (g: BufferGeometry, color: number) => dress(g.translate(0, -1.6, 0).scale(1.09, 1.07, 1.07).translate(0, 1.624, -0.008), color, only('Head'));
   const cap = () => new SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, Math.PI * 0.5);
@@ -129,6 +129,12 @@ function head({ skin, hair, hat, long, uniform }: Look): BufferGeometry[] {
     on(tube([[1.7, 0.101], [1.728, 0.104]].map(([y, r]) => ({ at: [0, y!, 0], a: r!, b: r! * 1.08 })), 'y', 18), 0x050608),
     on(ball(0, 1.703, 0.105, 0.075, 0.008, 0.055, 12, 6), 0x050608), // peak
     on(ball(0, 1.758, 0.138, 0.018, 0.022, 0.008, 8, 6), 0xd8b64a),
+  );
+  if (swat) parts.push(
+    on(cap().scale(0.118, 0.125, 0.134).translate(0, 1.678, -0.004), 0x0e1012),
+    on(tube([[1.655, 0.116], [1.69, 0.121], [1.7, 0.119]].map(([y, r]) => ({ at: [0, y!, -0.004], a: r!, b: r! * 1.12 })), 'y', 18), 0x0a0b0d),
+    on(ball(0, 1.668, 0.088, 0.072, 0.026, 0.034, 14, 8), 0x1b2a33), // goggles
+    on(ball(0, 1.602, 0.042, 0.068, 0.056, 0.066, 14, 8), 0x0c0d0f), // mask
   );
   if (long) parts.push(on(ball(0, 1.585, -0.062, 0.088, 0.135, 0.05), hair));
   return parts;
@@ -187,6 +193,16 @@ function duty(): BufferGeometry[] {
   ];
 }
 
+/** Plates front and back, pouches, and knee pads. */
+function armor(): BufferGeometry[] {
+  const plate = ([[1.06, 0.166, 0.128], [1.08, 0.186, 0.15], [1.2, 0.194, 0.158], [1.34, 0.19, 0.152], [1.4, 0.16, 0.128], [1.42, 0.13, 0.1]] as const)
+    .map(([y, a, b]): Ring => ({ at: [0, y, -0.02], a, b }));
+  const parts = [dress(tube(plate, 'y', 20), 0x0c0e11, torso), dress(new BoxGeometry(0.2, 0.05, 0.01).translate(0, 1.32, 0.136), 0xd9dde2, torso)];
+  for (const x of [-0.1, 0, 0.1]) parts.push(dress(new BoxGeometry(0.075, 0.12, 0.045).translate(x, 1.14, 0.145), 0x1a1d20, torso));
+  for (const s of [1, -1] as const) parts.push(dress(ball(0.084 * s, 0.53, 0.052, 0.055, 0.07, 0.035, 10, 8), 0x0a0b0d, only(s === 1 ? 'LeftLeg' : 'RightLeg')));
+  return parts;
+}
+
 const cached = new Map<Look, BufferGeometry>();
 
 /** The shape of a person who looks like this. Made once and shared. */
@@ -203,7 +219,7 @@ export function outfit(look: Look): BufferGeometry {
     dress(tube([[1.455, 0.094, 0.084], [1.505, 0.086, 0.08], [1.54, 0.078, 0.075]].map(([y, a, b]) => ({ at: [0, y!, -0.022], a: a!, b: b! })), 'y', 16), darker(coat, 0.72), only('Spine2')), // collar
     dress(ball(0, 1.435, 0.03, 0.05, 0.06, 0.045), shirt, torso),
     dress(ball(0, 1.12, 0.1, 0.007, 0.25, 0.022, 6, 14), darker(coat, 0.55), torso), // zip
-    ...(look.uniform ? duty() : []),
+    ...(look.uniform ? duty() : []), ...(look.swat ? armor() : []),
     ...head(look), ...arm(1, look), ...arm(-1, look), ...leg(1, look), ...leg(-1, look),
   ];
   const whole = mergeGeometries(parts);

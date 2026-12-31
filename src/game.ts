@@ -12,6 +12,7 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Gunfire } from './effects/gunfire';
+import { HelicopterView } from './effects/helicopterView';
 import { LightBars } from './effects/lightBars';
 import { Sound } from './audio/sound';
 import { Radar } from './ui/radar';
@@ -20,7 +21,7 @@ import { GunWheel } from './ui/gunWheel';
 import { photograph, single } from './ui/pictures';
 import { ShopMenu } from './ui/shopMenu';
 import { GUNS, SPECS } from './weapons/arsenal';
-import { PLAYER_LOOK, officerLook, strangerLook } from './people/looks';
+import { PLAYER_LOOK, SPECIAL, officerLook, strangerLook } from './people/looks';
 import type { Command, Player, Trigger } from './player/player';
 import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
@@ -91,8 +92,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const blood = new Blood();
   const gunfire = new Gunfire();
   const lightBars = new LightBars(traffic.patrols);
+  const copters = sim.police.helicopters.map((h) => new HelicopterView(h, single(look, 'heli'), single(look, 'heli_rotor'), single(look, 'heli_tail')));
   const sound = new Sound();
-  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group);
+  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group, ...copters.map((c) => c.group));
 
   // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
   const mission = new Mission();
@@ -351,7 +353,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         gunfire.fire(shot);
         effects.shot(shot, groundBelow(shot.from, 0.5));
         if (!shot.pellet) {
-          const deep = !mine ? 1 : { pistol: 1, smg: 0.85, shotgun: 2, rifle: 1.35 }[player.gun];
+          const deep = !mine ? (shot.from.y > 20 ? 1.4 : 1) : { pistol: 1, smg: 0.85, shotgun: 2, rifle: 1.35 }[player.gun];
           sound.shot(shot.from, camera, deep);
           if (mine) {
             follow.kick(0.006 * deep, (Math.random() - 0.5) * 0.006 * deep);
@@ -406,12 +408,19 @@ export async function startGame(root: HTMLElement): Promise<void> {
     gunfire.update(dt);
     lightBars.update((c) => sim.police.stars > 0 && c.ride.occupant !== 'stranger' && sim.police.cars.includes(c), blend, camera, dt);
     const sirens = sim.police.stars > 0 ? sim.police.patrols.filter((p) => p.crew > 0 && p.car.state === 'chasing').map((p) => p.car.position) : [];
-    sound.update(camera, dt, sirens, sim.driving ? { speed: car.speed, throttle: pedals.throttle, skid: Math.max(...car.skid), power: SIZES[car.ride.kind].power } : null);
+    sound.update(camera, dt, sirens, sim.police.helicopters.filter((h) => h.state === 'flying' || h.state === 'falling').map((h) => h.position), sim.driving ? { speed: car.speed, throttle: pedals.throttle, skid: Math.max(...car.skid), power: SIZES[car.ride.kind].power } : null);
     trafficModel.update(blend, camera.position, dt);
     signalLights.update();
     traffic.tidy(camera, dt);
     people.tidy(camera);
     sim.crowd.tidy(camera, sim.driving ? car.position : player.feet);
+    ground.copy(sim.driving ? carAt : player.feet);
+    const floor = groundBelow(ground, 0.4);
+    copters.forEach((view, i) => {
+      view.update(ground, floor, blend, dt);
+      const h = sim.police.helicopters[i]!;
+      if (h.state === 'falling' || h.state === 'wreck') effects.burn(h.ride, h.position, h.position, h.velocity, h.state === 'wreck' ? h.position.y - 1 : 0, camera.position, dt);
+    });
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
     garage.sweep();
@@ -505,7 +514,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const warm: Figure[] = [];
   camera.getWorldDirection(middle);
   for (const { who, looks, lookOf } of others) {
-    const faces = lookOf === officerLook ? [sim.police.officers.findIndex((o) => o === who)] : [who.active ? who.face : warm.length];
+    const faces = lookOf === officerLook ? [0, SPECIAL].map((n) => n + sim.police.officers.findIndex((o) => o === who)) : [who.active ? who.face : warm.length];
     for (const face of faces) {
       const look = lookOf(face);
       let f = looks.get(look);
@@ -513,14 +522,18 @@ export async function startGame(root: HTMLElement): Promise<void> {
         looks.set(look, (f = new Figure(look)));
         scene.add(f.root, f.shadow);
       }
-      if (lookOf === officerLook) f.draw('pistol');
+      if (lookOf === officerLook) f.draw(face >= SPECIAL ? 'rifle' : 'pistol');
       f.visible = true;
       f.root.position.copy(camera.position).addScaledVector(middle, 6).setY(0.2);
       f.root.traverse((o) => { o.visible = true; });
       warm.push(f);
     }
   }
-  for (const kind of ['police', 'suv'] as const) garage.bodyOf(new Ride(kind, 0xdfe3e8)).root.position.copy(camera.position).addScaledVector(middle, 9).setY(0);
+  for (const c of copters) {
+    c.group.visible = true;
+    c.group.traverse((o) => { o.frustumCulled = false; });
+  }
+  for (const [kind, color] of [['police', 0xdfe3e8], ['suv', 0x0c0d0f], ['van', 0x0c0d0f]] as const) garage.bodyOf(new Ride(kind, color)).root.position.copy(camera.position).addScaledVector(middle, 9).setY(0);
   gunfire.fire({ from: middle.clone().multiplyScalar(5).add(camera.position), to: middle.clone().multiplyScalar(9).add(camera.position), normal: new Vector3(0, 1, 0), hit: null });
   gunfire.update(0.001);
   await renderer.compileAsync(scene, camera);

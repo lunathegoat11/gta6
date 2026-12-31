@@ -66,11 +66,12 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     return new MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, ...options });
   };
   const models = new GLTFLoader();
-  const [sky, kit, trees, shop, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
+  const [sky, kit, trees, shop, copter, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
     new HDRLoader().loadAsync(at('textures/sky.hdr')),
     models.loadAsync(at('models/street-kit.glb')),
     models.loadAsync(at('models/trees.glb')),
     models.loadAsync(at('models/shop.glb')),
+    models.loadAsync(at('models/helicopter.glb')),
     surface('asphalt', { color: 0xb4bccb }), surface('pavement', { color: new Color(1.12, 1.27, 1.5) }), surface('stone'), surface('bark'),
     picture('leaves.webp', true), picture('facade-shops.webp', true),
     ...BRICKS.flatMap((b) => [surface(`brick-${b}`), picture(`facade-${b}.webp`, true)]),
@@ -108,7 +109,7 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
   for (const t of [bark.normalMap!, bark.roughnessMap!]) t.repeat.set(1, 0.5);
 
   const library = new Map<string, Part[]>();
-  for (const { scene } of [kit, trees, shop]) {
+  for (const { scene } of [kit, trees, shop, copter]) {
     for (const node of scene.children) {
       const parts: Part[] = [];
       node.traverse((o) => {
@@ -116,7 +117,7 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
         if (!mesh.isMesh) return;
         const { name } = mesh.material;
         const glass = /glass$/.test(name) ? (node.name.startsWith('shop') ? 'shop' : node.name.startsWith('wall') ? 'gap' : 'window') : name;
-        if (/^(sh|gn)_/.test(name)) {
+        if (/^(sh|gn|hl)_/.test(name)) {
           mesh.material.envMap = light;
           mesh.material.envMapIntensity = 0.8;
           if (name === 'sh_glass') Object.assign(mesh.material, { transparent: true, opacity: 0.16, depthWrite: false });

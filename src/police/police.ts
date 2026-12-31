@@ -9,15 +9,20 @@ import { RIDE, type Car } from '../vehicle/car';
 import { Ride } from '../vehicle/ride';
 import type { Random } from '../world/random';
 import { fly, type Shot } from '../weapons/bullet';
+import { Helicopter } from './helicopter';
 import { Officer, clearLine } from './officer';
 import { ROAD_COUNT, onRoad, route, spotOn } from './streets';
 import { Wanted, type Crime } from './wanted';
 
 export const PATROLS = 6;
-const OFFICERS = 8;
+const OFFICERS = 14;
 /** Patrol cars on duty for each number of stars, seconds between shots, and how far shots stray, radians. */
 const FORCE = [0, 2, 3, 4, 5, 6];
 const HASTE = [9, 9, 9, 1.15, 0.9, 0.7];
+/** Helicopters, vans of the special unit, and seconds between a gunner's bursts. */
+const HELICOPTERS = [0, 0, 0, 0, 1, 2];
+const SWAT_VANS = [0, 0, 0, 0, 1, 2];
+const BURSTS = [0, 0, 0, 0, 2.6, 1.7];
 const STRAY = [0, 0, 0, 0.05, 0.042, 0.032];
 const SHOOTS_FROM = 3;
 const RAMS_FROM = 3;
@@ -55,6 +60,7 @@ export class Police {
   readonly wanted = new Wanted();
   readonly officers: Officer[];
   readonly patrols: Patrol[];
+  readonly helicopters = [new Helicopter(0), new Helicopter(1)];
   /** Fired this tick. */
   readonly shots: Shot[] = [];
   /** Counts down while an arrest is on screen; 0 otherwise. */
@@ -110,6 +116,7 @@ export class Police {
     this.busted = this.cuffs = this.grip = 0;
     this.known = null;
     for (const o of this.officers) if (o.active) o.vanish();
+    for (const h of this.helicopters) h.stow();
     for (const p of this.patrols) this.stow(p);
   }
 
@@ -146,6 +153,7 @@ export class Police {
       if (this.sinceCar > EVERY && this.cars.length < FORCE[wanted.stars]!) this.send();
     }
     for (const p of this.patrols) if (p.car.state !== 'off') this.drive(p, scene);
+    this.fly(scene);
     this.command(scene);
     this.arrest(scene);
   }
@@ -175,6 +183,7 @@ export class Police {
       o.sees = o.able && spots(o.body.feet, Math.sin(o.body.heading), Math.cos(o.body.heading), 60, 10);
       if (o.sees) this.eyes++;
     }
+    for (const h of this.helicopters) if (h.sees) this.eyes++;
     if (this.eyes > 0 && driving) this.known = car.ride;
     if (this.eyes > 0 && !driving) this.known = null;
   }
@@ -194,11 +203,12 @@ export class Police {
     }
     if (!best) return;
     this.sinceCar = 0;
-    const big = wanted.stars >= 5 && this.cars.filter((c) => c.ride.kind === 'suv').length < 2;
+    const swat = this.cars.filter((c) => c.ride.kind === 'van').length < SWAT_VANS[wanted.stars]!;
+    const big = !swat && wanted.stars >= 5 && this.cars.filter((c) => c.ride.kind === 'suv').length < 2;
     const next = route(best, wanted.last)[0]!;
     if ((next.x - best.x) * Math.sin(best.heading) + (next.z - best.z) * Math.cos(best.heading) < 0) best.heading += Math.PI;
-    p.car.deploy(new Ride(big ? 'suv' : 'police', big ? BLACK : WHITE, 'officer', this.ticks % 97), best.x, best.z, best.heading, 9);
-    Object.assign(p, { crew: 2, stuck: 0, backing: 0, shaken: 0, door: 0, lost: false, idle: 0 });
+    p.car.deploy(new Ride(swat ? 'van' : big ? 'suv' : 'police', swat || big ? BLACK : WHITE, 'officer', this.ticks % 97), best.x, best.z, best.heading, 9);
+    Object.assign(p, { crew: swat ? 4 : 2, stuck: 0, backing: 0, shaken: 0, door: 0, lost: false, idle: 0 });
     p.beat.copy(wanted.last);
   }
 
@@ -241,8 +251,9 @@ export class Police {
     } else {
       p.idle = 0;
       const top = 17 + wanted.stars * 2.2;
-      if (wanted.searching) {
-        if (from.distanceTo(p.beat) < 13) this.pickBeat(p, wanted.last, wanted.area);
+      // From three stars on, reports are so good that they simply keep coming.
+      if (wanted.searching && wanted.stars < 3) {
+        if (from.distanceTo(p.beat) < 13 || p.beat.distanceTo(wanted.last) > wanted.area + 45) this.pickBeat(p, wanted.last, wanted.area);
         target.copy(p.beat);
         pace = 10;
       } else {
@@ -346,9 +357,9 @@ export class Police {
     const { car } = p;
     const middle = car.position.clone().setY(car.position.y + RIDE);
     const heading = Math.atan2(car.forward.x, car.forward.z);
-    const spot = exitBeside(scene.world, car.body, middle, heading, car.halfWidth, car.halfLength, o.body.shape, o.body.centreHeight, p.crew === 2 ? 1 : -1);
+    const spot = exitBeside(scene.world, car.body, middle, heading, car.halfWidth, car.halfLength, o.body.shape, o.body.centreHeight, p.crew % 2 === 0 ? 1 : -1);
     if (!spot) return;
-    o.appear(car, spot);
+    o.appear(car, spot, car.ride.kind === 'van');
     p.crew--;
     if (p.crew === 0) car.ride.occupant = null;
   }
@@ -363,7 +374,7 @@ export class Police {
       const patrol = this.patrols.find((p) => p.car === o.car && this.onDuty(p));
       const home = patrol?.car.position ?? null;
       const far = o.body.feet.distanceTo(at);
-      o.duty = wanted.stars === 0 || (rides && far > 14 && home) ? 'leave' : wanted.searching ? 'search' : 'hunt';
+      o.duty = wanted.stars === 0 || (rides && far > 14 && home) ? 'leave' : wanted.searching && (wanted.stars < 3 || far < 5) ? 'search' : 'hunt';
       if (o.duty === 'leave') {
         if (home) this.goal.copy(home);
         else this.goal.copy(o.body.feet).addScaledVector(this.aim.set(Math.sin(o.body.heading), 0, Math.cos(o.body.heading)), 6);
@@ -391,31 +402,51 @@ export class Police {
     }
   }
 
-  /** One bullet. Whether it hits is up to where it flies, not to dice alone. */
-  private shoot(o: Officer, { world, player, car, driving }: Scene): void {
-    const { rnd, wanted } = this;
+  /** Up to two helicopters over the roofs. */
+  private fly(scene: Scene): void {
+    const { wanted, at, rnd } = this;
+    this.helicopters.forEach((h, i) => {
+      const wants = i < HELICOPTERS[wanted.stars]!;
+      if (h.state === 'away' && wants && this.sinceAir > 7) {
+        this.sinceAir = 0;
+        h.launch(at, rnd.range(-Math.PI, Math.PI));
+      }
+      h.tick(scene.world, wants ? at : wanted.last, wants, scene.player.posture === 'out' ? 0 : BURSTS[wanted.stars]!);
+      if (h.fires) this.bullet(h.position.clone().addScaledVector(this.aim.copy(at).sub(h.position).normalize(), 2.4), 0.03, 0.05, scene);
+    });
+    this.sinceAir += TICK;
+  }
+  private sinceAir = 7;
+
+  private shoot(o: Officer, scene: Scene): void {
     const h = o.body.heading;
     const from = new Vector3(o.body.feet.x + Math.sin(h) * 0.75, o.body.feet.y + 1.42, o.body.feet.z + Math.cos(h) * 0.75);
+    this.bullet(from, STRAY[Math.max(SHOOTS_FROM, this.wanted.stars)]!, o.swat ? BULLET * 0.8 : BULLET, scene);
+  }
+
+  /** One bullet. Whether it hits is up to where it flies, not to dice alone. */
+  private bullet(from: Vector3, spread: number, harm: number, { world, player, car, driving }: Scene): void {
+    const { rnd } = this;
     const chest = new Vector3(this.at.x, this.at.y + (driving ? 0.95 : 1.15), this.at.z);
     const moving = driving ? car.velocity.length() : player.actual.length();
-    const stray = STRAY[Math.max(SHOOTS_FROM, wanted.stars)]! * (1 + Math.min(1.6, moving * 0.17));
+    const stray = spread * (1 + Math.min(1.6, moving * 0.17));
     const way = chest.sub(from).normalize();
     way.x += rnd.range(-stray, stray);
     way.y += rnd.range(-stray, stray) * 0.8;
     way.z += rnd.range(-stray, stray);
     way.normalize();
-    const { far, normal, body, thing } = fly(world, from, way, 70, driving || player.posture === 'out' ? [] : [player]);
+    const { far, normal, body, thing } = fly(world, from, way, 95, driving || player.posture === 'out' ? [] : [player]);
     let kind: Shot['hit'] = normal ? 'wall' : null;
     if (body) {
       kind = 'player';
-      if (player.health <= BULLET) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
-      else player.hurt(BULLET);
+      if (player.health <= harm) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
+      else player.hurt(harm);
     } else if (thing !== undefined) {
       const other = thing === car.body.handle ? car : this.traffic.cars.find((c) => c.body.handle === thing);
       if (other) {
         kind = 'car';
         other.ride.hurt(0.018);
-        if (other === car && driving && rnd.chance(0.3)) player.hurt(BULLET * 0.7);
+        if (other === car && driving && rnd.chance(0.3)) player.hurt(harm * 0.7);
       }
     }
     this.shots.push({ from, to: from.clone().addScaledVector(way, far), normal, hit: kind });

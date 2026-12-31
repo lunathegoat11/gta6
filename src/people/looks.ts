@@ -5,6 +5,8 @@ export interface Look {
   long: boolean;
   /** Police uniform: badge, belt and a peaked cap. */
   uniform?: boolean;
+  /** Special unit: helmet, goggles and a heavy vest. */
+  swat?: boolean;
   /** Height compared with the player. */
   tall: number;
 }
@@ -37,6 +39,10 @@ const OFFICERS: Look[] = [
   officer(0xc99a78, 0x1c1714, 1.03), officer(0x6b432c, 0x0f0d0b, 1.01), officer(0xe0b594, 0x7a5a36, 0.96, 'long'), officer(0xa8714c, 0x15130f, 1.04),
 ];
 
-export const officerLook = (face: number): Look => OFFICERS[face % OFFICERS.length]!;
+const SWAT: Look = { ...person(0x15171a, 0x0b0c0e, 0x8a5a3c, 0x17191c, 0x0f0d0b, 0x0a0a0b, 1.05), swat: true };
+/** From this number on they belong to the special unit. */
+export const SPECIAL = 100;
+
+export const officerLook = (face: number): Look => (face >= SPECIAL ? SWAT : OFFICERS[face % OFFICERS.length]!);
 
 export const strangerLook = (face: number): Look => STRANGERS[face % STRANGERS.length]!;

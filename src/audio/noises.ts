@@ -113,6 +113,26 @@ function knock(out: Stereo, rate: number, at: number, freq: number, decay: numbe
   }
 }
 
+/** One second of a helicopter, to be played in a loop: eleven beats of the blades, and the turbine behind them. */
+export function rotorNoise(rate: number): Stereo {
+  const rnd = new Random(31);
+  const out = make(1, rate);
+  const BEATS = 11;
+  out.forEach((c, side) => {
+    const slap = new Low();
+    const wash = new Low();
+    for (let i = 0; i < c.length; i++) {
+      const t = i / rate;
+      const beat = (t * BEATS) % 1;
+      const hit = Math.exp(-beat * 9) * Math.min(1, beat / 0.03);
+      const n = rnd.range(-1, 1);
+      c[i] = Math.tanh(slap.step(n, 260 + 900 * hit, rate) * hit * 5 + Math.sin(TAU * 74 * (t + side * 0.0004)) * hit * 0.55 + wash.step(n, 1500, rate) * 0.13
+        + Math.sin(TAU * 612 * t) * 0.02 + Math.sin(TAU * 1224 * t) * 0.012);
+    }
+  });
+  return [out[0].map((v) => v * 0.7), out[1].map((v) => v * 0.7)];
+}
+
 /** How hard a crash is. */
 export type Weight = 0 | 1 | 2 | 3;
 /** From which change of speed on, metres per second: a tap, a bump, a smash, a wreck. */

@@ -143,6 +143,16 @@ export class Person {
     }
   }
 
+  /** Knows a wanted face from the news. True if they show the police where it is. */
+  recognise(at: Vector3, stars: number): boolean {
+    if (!this.active || this.body.posture !== 'up' || this.state === 'fight' || this.state === 'fall') return false;
+    if (this.state === 'walk') {
+      if (stars >= 3 || this.nerve < 0.3) this.flee(at, 5);
+      else this.stare(at, 2.6);
+    }
+    return true;
+  }
+
   /** Someone walked into them. speed is how fast the two came together. */
   bumped(by: Player, speed: number): void {
     if (this.sinceBump < 0.7 || this.body.posture !== 'up') return;

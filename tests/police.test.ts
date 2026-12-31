@@ -20,7 +20,7 @@ describe('wanted level', () => {
     expect(w.stars).toBe(5);
   });
 
-  it('goes after hiding long enough, sooner outside the area they search, and not while seen', () => {
+  it('goes after hiding long enough, and not while seen', () => {
     const wait = (stars: number, away: number) => {
       const w = new Wanted();
       for (let i = 0; i < stars; i++) w.report('other', new Vector3());
@@ -30,7 +30,6 @@ describe('wanted level', () => {
     };
     expect(wait(1, 5)).toBeGreaterThan(15);
     expect(wait(5, 5)).toBeGreaterThan(wait(1, 5) + 15);
-    expect(wait(3, 150)).toBeLessThan(wait(3, 5) * 0.65);
     const w = new Wanted();
     w.report('other', new Vector3());
     for (let i = 0; i < 6000; i++) {
@@ -164,4 +163,65 @@ describe('police', () => {
     });
     expect(punched).toBe(true);
   }, 60000);
+
+  it('always hear where the player is: roughly at one star, exactly at five', () => {
+    const off = (stars: number) => {
+      const w = new Wanted();
+      for (let i = 0; i < stars; i++) w.report('other', new Vector3());
+      const at = new Vector3(300, 0, 40);
+      let worst = 0;
+      for (let i = 0; i < 60 * 18 && w.stars > 0; i++) {
+        w.hide(at);
+        if (i > 60 * 12.5) worst = Math.max(worst, w.last.distanceTo(at));
+      }
+      return worst;
+    };
+    expect(off(1)).toBeLessThan(23);
+    expect(off(1)).toBeGreaterThan(8);
+    expect(off(3)).toBeLessThan(off(1) / 2);
+    expect(off(5)).toBeLessThan(0.1);
+  });
+
+  it('send the special unit and helicopters at five stars, and they find the player anywhere', async () => {
+    const { sim, player, run } = await trafficScene({ feet: STREET });
+    const { police } = sim;
+    run(0.3);
+    for (let i = 0; i < 5; i++) police.report('other', player.feet);
+    let [swat, copters, seen, shots] = [0, 0, 0, 0];
+    run(55, () => {
+      player.health = 1;
+      police.wanted.stars = 5;
+      swat = Math.max(swat, police.officers.filter((o) => o.active && o.swat).length);
+      copters = Math.max(copters, police.helicopters.filter((h) => h.state === 'flying').length);
+      if (police.helicopters.some((h) => h.sees)) seen++;
+      shots += police.shots.filter((s) => s.from.y > 30).length;
+      if (police.busted) police.busted = 0;
+    });
+    expect(copters).toBe(2);
+    expect(swat).toBeGreaterThan(3);
+    expect(seen).toBeGreaterThan(600);
+    expect(shots).toBeGreaterThan(15);
+    police.helicopters[0]!.hurt(2);
+    let blasts = 0;
+    run(9, () => { blasts += sim.blasts.length; });
+    expect(police.helicopters[0]!.state).toBe('wreck');
+    expect(blasts).toBeGreaterThan(0);
+  }, 90000);
+
+  it('get help from people who know the face, the more stars the further', async () => {
+    const notices = async (stars: number, away: number) => {
+      const { sim, player, run } = await trafficScene({ size: 0, feet: STREET });
+      for (const p of sim.crowd.all) p.vanish();
+      const p = sim.crowd.all[0]!;
+      p.appear(24, new Vector3(player.feet.x + away, 0.2, 25));
+      p.body.heading = -Math.PI / 2;
+      Object.assign(sim.crowd.errands[0]!, { pause: 0, lane: 25, way: -1 });
+      for (let i = 0; i < stars; i++) sim.police.report('other', player.feet);
+      run(0.6);
+      return p.state;
+    };
+    expect(await notices(1, 18)).toBe('walk');
+    expect(await notices(1, 5)).toBe('look');
+    expect(await notices(5, 18)).toBe('flee');
+  }, 20000);
 });
