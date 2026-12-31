@@ -34,7 +34,7 @@ const CATCHES_FIRE = 0.15; // health
 const FUSE = 8; // seconds from the first flames to the explosion
 const BURNS_ON = 14; // seconds a wreck keeps burning after it
 
-export type Occupant = 'stranger' | 'player' | null;
+export type Occupant = 'stranger' | 'player' | 'officer' | null;
 
 /**
  * What makes a car that particular car: its model, color, damage and who sits in it. The physics that

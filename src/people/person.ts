@@ -258,25 +258,7 @@ export class Person {
   private run(street: Street): void {
     const { command, body: { feet } } = this;
     if (this.ticks % THINK_EVERY === 0 || this.time < TICK * 1.5) {
-      const ax = feet.x - this.fear.x;
-      const az = feet.z - this.fear.z;
-      const far = Math.hypot(ax, az) || 1;
-      let best = -Infinity;
-      const before = this.way.clone();
-      for (let i = 0; i < DIRECTIONS; i++) {
-        const angle = (i / DIRECTIONS) * Math.PI * 2;
-        const x = Math.sin(angle);
-        const z = Math.cos(angle);
-        const hit = street.world.castRay(
-          new RAPIER.Ray({ x: feet.x, y: feet.y + 0.5, z: feet.z }, { x, y: 0, z }), FEELER, true, undefined, SEES,
-        );
-        const room = hit ? hit.timeOfImpact / FEELER : 1;
-        // Holding a course is worth something, or they would dither between two equal ways.
-        const score = (x * ax + z * az) / far + (x * before.x + z * before.z) * 0.5 - (1 - room) * 2.4;
-        if (score <= best) continue;
-        best = score;
-        this.way.set(x, 0, z);
-      }
+      clearest(street.world, feet, feet.x - this.fear.x, feet.z - this.fear.z, this.way);
     }
     command.x = this.way.x;
     command.z = this.way.z;
@@ -308,6 +290,28 @@ export class Person {
     this.sincePunch += TICK;
     if (far < ARM + 0.3 && this.sincePunch > 1.5 - this.nerve * 0.6 && body.punch()) this.sincePunch = 0;
   }
+}
+
+/** Turns way toward (x, z) as far as walls, poles and cars allow. */
+export function clearest(world: RAPIER.World, feet: Vector3, x: number, z: number, way: Vector3): Vector3 {
+  const far = Math.hypot(x, z) || 1;
+  const [bx, bz] = [way.x, way.z];
+  let best = -Infinity;
+  for (let i = 0; i < DIRECTIONS; i++) {
+    const angle = Math.atan2(x, z) + (i / DIRECTIONS) * Math.PI * 2;
+    const dx = Math.sin(angle);
+    const dz = Math.cos(angle);
+    const hit = world.castRay(
+      new RAPIER.Ray({ x: feet.x, y: feet.y + 0.5, z: feet.z }, { x: dx, y: 0, z: dz }), FEELER, true, undefined, SEES,
+    );
+    const room = hit ? hit.timeOfImpact / FEELER : 1;
+    // Holding a course is worth something, or they would dither between two equal ways.
+    const score = (dx * x + dz * z) / far + (dx * bx + dz * bz) * 0.5 - (1 - room) * 2.4;
+    if (score <= best) continue;
+    best = score;
+    way.set(dx, 0, dz);
+  }
+  return way;
 }
 
 const REACH = 1.45;

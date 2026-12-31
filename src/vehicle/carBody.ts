@@ -2,7 +2,7 @@ import { Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type 
 import { bodyworkFor, driverShape, type Bodywork } from './bodywork';
 import { Dents } from './dents';
 import type { Occupant, Ride } from './ride';
-import { PLAYER_LOOK, strangerLook, type Look } from '../people/looks';
+import { PLAYER_LOOK, officerLook, strangerLook, type Look } from '../people/looks';
 
 const SHATTERS = 0.35; // health at which the windows go
 /** Materials shared by every car, so fifty cars need a dozen of them and not two hundred. */
@@ -35,7 +35,7 @@ class Finish {
   }
 
   person(who: Occupant, face: number): BufferGeometry {
-    const look: Look = who === 'player' ? PLAYER_LOOK : strangerLook(face);
+    const look: Look = who === 'player' ? PLAYER_LOOK : who === 'officer' ? officerLook(face) : strangerLook(face);
     let g = this.people.get(look);
     if (!g) this.people.set(look, (g = driverShape(look.coat, look.skin, look.hair)));
     return g;

@@ -36,6 +36,8 @@ export interface TrafficCrash {
 /** All cars but the player's, moving or parked, the lights they obey, and what they can see. */
 export class Traffic {
   readonly cars: TrafficCar[] = [];
+  /** The police's own, also in cars. Those not on duty are out of the city. */
+  readonly patrols: TrafficCar[] = [];
   readonly signals: Signal[] = createSignals();
   /** Emptied at the start of each tick. */
   readonly crashes: TrafficCrash[] = [];
@@ -50,7 +52,7 @@ export class Traffic {
   private sinceTidy = 0;
   private facing = new Vector3();
 
-  constructor(world: RAPIER.World, private player: Player, private playerCar: Car, private props: Props, size = 24, parked: readonly ParkedPlan[] = []) {
+  constructor(world: RAPIER.World, private player: Player, private playerCar: Car, private props: Props, size = 24, parked: readonly ParkedPlan[] = [], patrols = 0) {
     ({ lanes: this.lanes, tracks: this.tracks } = layOutRoads(this.signals));
     const calm = new Random(99);
     parked.forEach(({ x, z, heading, kind, color }, i) => {
@@ -73,6 +75,13 @@ export class Traffic {
       this.cars.push(car);
     }
     this.cars.push(...this.cars.splice(0, parked.length)); // moving ones first
+    for (let i = 0; i < patrols; i++) {
+      const car = new TrafficCar(world, new Ride('police', 0xdfe3e8, null, i), calm);
+      car.patrol = true;
+      car.stow();
+      this.patrols.push(car);
+      this.cars.push(car);
+    }
   }
 
   /** One physics tick, before world.step(). driving says whether the player sits in their car. */
@@ -130,7 +139,8 @@ export class Traffic {
   private listObstacles(driving: boolean): void {
     this.count = 0;
     for (const c of this.cars) {
-      const own = c.state === 'driving' || c.state === 'backing';
+      if (c.state === 'off') continue;
+      const own = c.state === 'driving' || c.state === 'backing' || c.state === 'chasing';
       const r = c.halfWidth + 0.05;
       const end = c.halfLength - r;
       for (const f of [-end, 0, end]) {
@@ -154,6 +164,16 @@ export class Traffic {
     }
     for (const w of this.walkers) this.add(w.feet.x, w.feet.z, 0.45, w.velocity, w, false);
     for (const f of this.props.footprints()) this.add(f.x, f.z, f.r, null, null, true);
+  }
+
+  /** Whether something a car would hit lies within r of a point, not counting the car itself and one more. */
+  blocked(x: number, z: number, r: number, self: object, other: object | null): boolean {
+    for (let k = 0; k < this.count; k++) {
+      const o = this.obstacles[k]!;
+      if (o.owner === self || (other && o.owner === other)) continue;
+      if ((o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + r) ** 2) return true;
+    }
+    return false;
   }
 
   /** A traffic car running into someone on foot this tick, if any. */
@@ -201,6 +221,7 @@ export class Traffic {
   }
 
   private outOfPlace(c: TrafficCar): boolean {
+    if (c.patrol) return false;
     if (c.ride.burning && !c.ride.burnt) return false;
     if (c.state === 'wrecked' || c.stuckFor > 25) return true;
     if (c.state !== 'parked') return false;
@@ -209,7 +230,7 @@ export class Traffic {
 
   /** Puts every wreck back on the road, and every parked car back at the curb, at once. */
   reset(): void {
-    for (const car of this.cars) if (car.home || car.state !== 'driving') this.replace(car, () => true);
+    for (const car of this.cars) if (!car.patrol && (car.home || car.state !== 'driving')) this.replace(car, () => true);
   }
 
   private replace(car: TrafficCar, allowed: (x: number, z: number) => boolean): void {

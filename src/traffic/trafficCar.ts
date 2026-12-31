@@ -45,8 +45,9 @@ const spot: Spot = { x: 0, z: 0, dx: 0, dz: 0 };
 /**
  * driving: following the lane. backing: making room to get around something.
  * loose: hit, and at the mercy of physics. wrecked: not going anywhere again. parked: in one piece, nobody in it.
+ * chasing: police, steered from outside. off: not in the city at all.
  */
-export type State = 'driving' | 'backing' | 'chasing' | 'loose' | 'wrecked' | 'parked';
+export type State = 'driving' | 'backing' | 'chasing' | 'loose' | 'wrecked' | 'parked' | 'off';
 
 /** A car with a driver who follows lanes. The body is a real one, so it can be hit, spun and rolled. */
 export class TrafficCar {
@@ -62,6 +63,8 @@ export class TrafficCar {
   state: State = 'driving';
   /** Where it belongs along the curb, if it is a parked car and not part of the traffic. */
   home: { x: number; z: number; heading: number } | null = null;
+  /** Belongs to the police, who look after it themselves. */
+  patrol = false;
   /** It blew up this tick. */
   exploded = false;
   /** Speed the driver is going for, and how sharply the car is turning (positive is left). */
@@ -87,9 +90,9 @@ export class TrafficCar {
   private wantsLeft = false;
   private accel = 0;
   private wantedAccel = 0;
-  /** Police: the point to drive at, and the speed not to go over. */
-  private quarry: Vector3 | null = null;
-  private top = 0;
+  /** Police: the point to steer at, and the speed to go for; negative is backing up. */
+  private aim = new Vector3();
+  private pace = 0;
   private blockedFor = 0;
   private blockerGap = Infinity;
   private waitingFor: TrafficCar | null = null;
@@ -487,6 +490,8 @@ export class TrafficCar {
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
     this.time += TICK;
+    this.exploded = false;
+    if (this.state === 'off') return;
     this.exploded = this.ride.tick(TICK) === 'exploded';
     if (this.ride.burning && (this.state === 'driving' || this.state === 'backing' || this.state === 'chasing')) this.letGo();
     if (this.state === 'driving') {
@@ -521,50 +526,53 @@ export class TrafficCar {
     this.body.setAngvel({ x: tilt.x, y: spin, z: tilt.z }, true);
   }
 
-  /**
-   * Police: drive at a point at up to top metres a second, without following a lane.
-   * null lets the car coast to a stop. Its lane comes back with goHome().
-   */
-  pursue(target: Vector3 | null, top = 14): void {
-    this.quarry = target;
-    this.top = top;
-    if (target && this.state !== 'chasing') {
-      if (this.state === 'loose' || this.state === 'wrecked') return;
+  /** Police: goes for a point at a speed, without following a lane. Keep calling it. */
+  steerFor(x: number, z: number, pace: number): void {
+    if (this.state === 'off') return;
+    if (this.state !== 'chasing') {
       this.takeWheel();
       this.state = 'chasing';
-      this.wantedAccel = 0;
     }
+    this.aim.set(x, 0, z);
+    this.pace = pace;
   }
 
-  /** Accelerates toward the target and turns to it; brakes near it. */
+  /** Takes the car out of the city until it is needed again. */
+  stow(): void {
+    this.body.setEnabled(false);
+    this.body.setTranslation({ x: 0, y: -80, z: 0 }, false);
+    this.state = 'off';
+    this.speed = this.hit = 0;
+    this.position.set(0, -80, 0);
+    this.previousPosition.copy(this.position);
+    this.velocity.set(0, 0, 0);
+  }
+
+  /** Brings it back somewhere on a road, on its way. */
+  deploy(ride: Ride, x: number, z: number, heading: number, speed: number): void {
+    this.body.setEnabled(true);
+    this.refit(ride);
+    const turn = new Quaternion().setFromAxisAngle(UP, heading);
+    this.park(new Vector3(x, 0.01, z), turn, new Vector3(Math.sin(heading) * speed, 0, Math.cos(heading) * speed));
+    this.steerFor(x + Math.sin(heading) * 20, z + Math.cos(heading) * 20, speed);
+    this.speed = speed;
+  }
+
   private chase(): void {
-    const q = this.quarry;
-    const distance = q ? Math.hypot(q.x - this.position.x, q.z - this.position.z) : 0;
-    const close = !q || distance < 7;
-    this.wantedAccel = close ? -D.brake : 6;
-    if (!close && this.speed > this.top) this.wantedAccel = -1.5;
-    const step = D.jerk * TICK;
-    this.accel += MathUtils.clamp(this.wantedAccel - this.accel, -step, step * 0.5);
-    this.speed = Math.max(0, this.speed + this.accel * TICK);
-    if (this.speed === 0) this.accel = Math.max(this.accel, 0);
-    this.braking = this.accel < -0.8 || this.speed < 0.3;
-    if (!q) {
-      // Called off: brake to a stop and stay where they stopped.
-      if (this.speed < 0.3) {
-        this.grip(0.55, RAPIER.CoefficientCombineRule.Average);
-        this.state = 'parked';
-        this.time = 0;
-      }
-      return;
-    }
-    const x = q.x - (this.position.x - this.forward.x * AXLE);
-    const z = q.z - (this.position.z - this.forward.z * AXLE);
+    const braking = Math.abs(this.pace) < Math.abs(this.speed) || this.pace * this.speed < 0;
+    const step = (braking ? 11 : 6.5) * TICK;
+    this.speed += MathUtils.clamp(this.pace - this.speed, -step, step);
+    this.braking = braking && Math.abs(this.speed) > 0.5;
+    const back = this.speed < -0.1 ? -1 : 1;
+    const x = this.aim.x - (this.position.x - this.forward.x * AXLE);
+    const z = this.aim.z - (this.position.z - this.forward.z * AXLE);
     const far = Math.hypot(x, z) || 1;
     const across = (x * this.forward.z - z * this.forward.x) / far;
     const along = x * this.forward.x + z * this.forward.z;
-    const lock = 0.42;
-    const aim = along < 0 ? Math.sign(across) * lock : MathUtils.clamp((2 * across) / far, -lock, lock);
-    this.bend = MathUtils.damp(this.bend, aim, 9, TICK);
+    // Tires only hold so much: the faster, the wider the turn.
+    const lock = Math.min(0.2, 8.5 / (this.speed * this.speed + 1));
+    const bend = along < 0 ? Math.sign(across) * lock : MathUtils.clamp((2 * across) / far, -lock, lock);
+    this.bend = MathUtils.damp(this.bend, bend * back, 9, TICK);
   }
 
   /** Aims the front wheels at a point further down the lane. */
@@ -584,16 +592,21 @@ export class TrafficCar {
   /** After world.step(): follow the track, or notice that something hit the car. */
   read(): void {
     this.hit = 0;
-    if (this.body.isSleeping()) return;
+    if (this.state === 'off' || this.body.isSleeping()) return;
     this.copyBody();
     const x = this.velocity.x - this.sent.x;
     const z = this.velocity.z - this.sent.z;
     this.hit = Math.hypot(x, z);
-    if (this.hit > D.crash) {
+    // Police drive on after knocks that would shake anyone else.
+    if (this.hit > (this.state === 'chasing' ? D.crash * 2.6 : D.crash)) {
       this.hitFrom.set(x / this.hit, 0, z / this.hit);
       this.ride.hurt(0.0024 * this.hit * this.hit);
       this.letGo();
       return;
+    }
+    if (this.state === 'chasing' && this.hit > 0.4) {
+      this.speed = this.velocity.dot(this.forward);
+      if (this.hit > D.crash) this.ride.hurt(0.0012 * this.hit * this.hit);
     }
     if (this.state !== 'driving' && this.state !== 'backing') return;
     if (this.hit > 0.4) this.speed = Math.max(0, this.velocity.dot(this.forward)); // a nudge
@@ -622,7 +635,7 @@ export class TrafficCar {
 
   /** After a crash, once everything has stopped moving: drive on, or give up. */
   recover(tracks: Track[]): void {
-    if (this.state !== 'loose') return;
+    if (this.state !== 'loose' || this.patrol) return;
     const resting = this.velocity.length() < 0.4;
     if (!resting) {
       if (this.time < 15) return;

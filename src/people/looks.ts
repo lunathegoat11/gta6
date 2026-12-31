@@ -3,6 +3,8 @@ export interface Look {
   hat: boolean;
   /** Hair down to the shoulders. */
   long: boolean;
+  /** Police uniform: badge, belt and a peaked cap. */
+  uniform?: boolean;
   /** Height compared with the player. */
   tall: number;
 }
@@ -27,5 +29,14 @@ const STRANGERS: Look[] = [
   person(0x6d4b5e, 0x1f2125, 0x7a4d33, 0x23262e, 0x0f0d0b, 0x5a4636, 1.03),
   person(0xc9c3b4, 0x3a4a3c, 0x9b6a48, 0x3b4a66, 0x2b1f17, 0x35302b, 0.99, 'hat'),
 ];
+
+const officer = (skin: number, hair: number, tall: number, extra: 'long' | null = null): Look =>
+  ({ ...person(0x141d33, 0x0b1020, skin, 0x10131c, hair, 0x0a0a0b, tall, extra), uniform: true });
+
+const OFFICERS: Look[] = [
+  officer(0xc99a78, 0x1c1714, 1.03), officer(0x6b432c, 0x0f0d0b, 1.01), officer(0xe0b594, 0x7a5a36, 0.96, 'long'), officer(0xa8714c, 0x15130f, 1.04),
+];
+
+export const officerLook = (face: number): Look => OFFICERS[face % OFFICERS.length]!;
 
 export const strangerLook = (face: number): Look => STRANGERS[face % STRANGERS.length]!;

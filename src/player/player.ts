@@ -68,6 +68,11 @@ export class Player {
   landing = false;
   /** Seconds since they were last hit without going down. */
   flinch = Infinity;
+  /** How far a gun is raised, 0 to 1, and whether there is one in the hand. */
+  aiming = 0;
+  armed = false;
+  /** Someone has a grip on them this tick. */
+  held = false;
   /** Metres to be moved aside in the next tick, by someone standing too close. */
   readonly shove = new Vector3();
   /** How far through getting up, 0 to 1. */
@@ -307,6 +312,8 @@ export class Player {
     let speed = command.run ? RUN_SPEED : WALK_SPEED;
     if (this.swing >= 0) speed = Math.min(speed, WALK_SPEED * 0.45);
     if (this.flinch < FLINCH) speed *= 0.3;
+    if (this.held) speed *= 0.4;
+    this.held = false;
     if (command.x !== 0 || command.z !== 0) this.turnTo(Math.atan2(command.x, command.z));
     // Quick to respond on the ground, little steering in the air.
     const grip = 1 - Math.exp(-(this.grounded ? 14 : 3) * TICK);

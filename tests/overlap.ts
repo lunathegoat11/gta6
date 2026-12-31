@@ -8,6 +8,7 @@ export interface Outline { position: Vector3; forward: Vector3; halfWidth: numbe
  * that are tipping or rolled: those can lie on top of one another, which from above looks the same.
  */
 export function overlap(a: Outline, b: Outline): number {
+  if (a.position.y < -10 || b.position.y < -10) return 0; // patrol cars off duty
   if (Math.min(a.upright ?? 1, b.upright ?? 1) < 0.93) return 0;
   const dx = b.position.x - a.position.x;
   const dz = b.position.z - a.position.z;

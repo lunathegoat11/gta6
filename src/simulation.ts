@@ -4,10 +4,11 @@ import { TICK } from './core/physics';
 import { Crowd } from './people/crowd';
 import { People } from './people/people';
 import { inReach, type Alarm, type Hazard, type Person } from './people/person';
-import { Police } from './police/police';
+import { PATROLS, Police } from './police/police';
 import { Player, RADIUS, type Command } from './player/player';
 import { Traffic, runsInto, type ParkedPlan } from './traffic/traffic';
 import type { TrafficCar } from './traffic/trafficCar';
+import { clearLine } from './police/officer';
 import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
 import type { Ride } from './vehicle/ride';
@@ -26,6 +27,8 @@ const FIST = 0.19; // health a punch costs
 const STRANGER_FIST = 0.1; // and one the player takes
 const WITNESS = 22; // metres from which someone sees a punch and calls it in
 const CROWD = 16;
+const STILL: Command = { x: 0, z: 0, run: false };
+const PRECINCT = new Vector3(-61, 0.2, 25); // where the player walks free after an arrest
 
 export interface Plan { props: PropPlan[]; parked: ParkedPlan[] }
 
@@ -68,12 +71,12 @@ export class Simulation {
     this.player = new Player(world, place.spawn);
     this.car = new Car(world, place.car.x, place.car.z, place.car.heading);
     this.own = this.car.ride;
-    this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked);
+    this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
     this.people = new People(world, this.traffic);
     this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
     this.everyone = [...this.people.all, ...this.crowd.all];
     this.cars = [this.car, ...this.traffic.cars];
-    this.police = new Police(this.traffic);
+    this.police = new Police(world, this.traffic, new Random(911));
   }
 
   /** The car whose door the player can reach, or null. */
@@ -131,7 +134,8 @@ export class Simulation {
     }
     if (theft.time < (theft.occupied ? FULL_CAR : EMPTY_CAR)) return;
     this.theft = null;
-    this.police.report();
+    // The driver always tells. An empty car is only missed if someone saw it go.
+    if (theft.occupied || this.witnessed(target.position)) this.police.report('theft', target.position, target.ride);
     this.swapWith(target);
     this.sitDown(pedals);
   }
@@ -200,14 +204,15 @@ export class Simulation {
     this.blasts.length = 0;
     this.spills.length = 0;
     this.struckBy = null;
-    if (this.theft) this.tickTheft(this.theft, pedals);
+    if (this.police.busted > 0) player.tick(STILL);
+    else if (this.theft) this.tickTheft(this.theft, pedals);
     else if (!this.driving) player.tick(command);
     player.recover();
     if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
     car.tick();
     props.tick(car);
     traffic.walkers.length = 0;
-    for (const { active, body } of this.everyone) if (active && body.posture === 'up') traffic.walkers.push(body);
+    for (const { active, body } of [...this.everyone, ...this.police.officers]) if (active && body.posture === 'up') traffic.walkers.push(body);
     traffic.tick(this.driving);
     this.meet();
     const street = { world, cars: this.cars, player, onFoot: !this.driving };
@@ -215,7 +220,7 @@ export class Simulation {
     this.crowd.tick(street);
     this.throwPunches();
     this.runDown();
-    this.police.tick(this.driving ? car.position : player.feet);
+    this.enforce();
     if (!this.driving && player.posture !== 'down' && player.posture !== 'out') {
       const runner = traffic.hitting(player);
       if (runner) {
@@ -243,28 +248,36 @@ export class Simulation {
   /** People don't walk through each other. Those who are walked into notice. */
   private meet(): void {
     const { player } = this;
-    const close = RADIUS * 2 + 0.02;
     const up = this.everyone.filter((p) => p.active && p.body.posture === 'up');
-    const apart = (a: Player, b: Player, share: number): boolean => {
-      const x = b.feet.x - a.feet.x;
-      const z = b.feet.z - a.feet.z;
-      const far = Math.hypot(x, z);
-      if (far >= close || Math.abs(a.feet.y - b.feet.y) > 1.2) return false;
-      const [dx, dz] = far > 0.01 ? [x / far, z / far] : [1, 0];
-      const push = (close - far) * 0.6;
-      a.shove.x -= dx * push * (1 - share);
-      a.shove.z -= dz * push * (1 - share);
-      b.shove.x += dx * push * share;
-      b.shove.z += dz * push * share;
-      return true;
-    };
+    for (const o of this.police.officers) {
+      if (!o.active || o.body.posture !== 'up') continue;
+      for (const q of this.police.officers) if (q !== o && q.active && q.body.posture === 'up') this.apart(o.body, q.body, 0.5);
+      for (const p of up) this.apart(o.body, p.body, 0.9);
+      if (!this.driving && player.posture === 'up') this.apart(player, o.body, 0.5);
+    }
     for (let i = 0; i < up.length; i++) {
-      for (let j = i + 1; j < up.length; j++) apart(up[i]!.body, up[j]!.body, 0.5);
+      for (let j = i + 1; j < up.length; j++) this.apart(up[i]!.body, up[j]!.body, 0.5);
       const p = up[i]!;
       if (this.driving || player.posture !== 'up') continue;
       const speed = player.closing(p.body.feet);
-      if (apart(player, p.body, 0.7) && speed > 1.2) p.bumped(player, speed);
+      if (this.apart(player, p.body, 0.7) && speed > 1.2) p.bumped(player, speed);
     }
+  }
+
+  /** Pushes two people apart if they stand in the same place. share is how much of it b gives way. */
+  private apart(a: Player, b: Player, share: number): boolean {
+    const x = b.feet.x - a.feet.x;
+    const z = b.feet.z - a.feet.z;
+    const far = Math.hypot(x, z);
+    const close = RADIUS * 2 + 0.02;
+    if (far >= close || Math.abs(a.feet.y - b.feet.y) > 1.2) return false;
+    const [dx, dz] = far > 0.01 ? [x / far, z / far] : [1, 0];
+    const push = (close - far) * 0.6;
+    a.shove.x -= dx * push * (1 - share);
+    a.shove.z -= dz * push * (1 - share);
+    b.shove.x += dx * push * share;
+    b.shove.z += dz * push * share;
+    return true;
   }
 
   private throwPunches(): void {
@@ -272,8 +285,17 @@ export class Simulation {
     this.punches.length = 0;
     this.sinceAssault += TICK;
     const bodies = this.everyone.filter((p) => p.active).map((p) => p.body);
+    const officers = this.police.officers.filter((o) => o.active);
     if (!this.driving && player.landing) {
-      const hit = inReach(player, bodies);
+      const hit = inReach(player, [...bodies, ...officers.map((o) => o.body)]);
+      if (hit && officers.some((o) => o.body === hit)) {
+        this.land(player, hit);
+        const push = hit.feet.clone().sub(player.feet).setY(0).normalize();
+        if (hit.health < 0.62) hit.knockDown(push.multiplyScalar(2.6).setY(1.8), FIST);
+        else hit.stagger(push.multiplyScalar(2.2), FIST);
+        this.police.report('hit an officer', player.feet);
+        this.alarm('brawl', hit.feet.clone());
+      }
       const target = hit && this.everyone.find((p) => p.body === hit);
       if (target) {
         this.land(player, hit);
@@ -282,7 +304,7 @@ export class Simulation {
         const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS);
         if (seen && this.sinceAssault > 12) {
           this.sinceAssault = 0;
-          this.police.report();
+          this.police.report('assault', player.feet);
         }
       }
     }
@@ -317,7 +339,49 @@ export class Simulation {
       body.struck(by.velocity);
       p.toppled(by.position);
       this.alarm('crash', body.feet.clone());
-      if (mine && driving) this.police.report();
+      if (mine && driving) this.police.report('ran over', body.feet, car.ride);
+    }
+    for (const { active, body } of this.police.officers) {
+      if (!active || body.posture === 'down' || body.posture === 'out') continue;
+      const mine = runsInto(car, car.position.y - RIDE, body.feet);
+      const by = mine ? car : traffic.hitting(body);
+      if (!by) continue;
+      this.spills.push({ at: body.feet.clone(), size: 1.1 });
+      body.struck(by.velocity);
+      if (mine && driving) this.police.report('hit an officer', body.feet, car.ride);
+    }
+  }
+
+  /** Someone on their feet with a clear view of a place. */
+  private witnessed(at: Vector3): boolean {
+    return this.everyone.some((p) => p.active && p.body.posture === 'up' && p.body.feet.distanceTo(at) < WITNESS * 1.4 && clearLine(this.world, p.body.feet, at));
+  }
+
+  /** The police do their part, and what they do to the player happens. */
+  private enforce(): void {
+    const { police, player, car, world, driving } = this;
+    if (driving) {
+      for (const c of this.traffic.patrols) {
+        if (c.hit > 3 && car.impacts.length > 0 && c.position.distanceTo(car.position) < 6 && car.speed > 6) police.report('hit a patrol car', car.position, car.ride);
+      }
+    }
+    police.tick({ world, player, car, driving });
+    if (police.shots.length) this.alarm('gunshot', police.shots[0]!.from.clone());
+    if (police.pulls && this.driving) {
+      // Out of the car and onto the road.
+      const spot = exitBeside(world, car.body, car.position, car.heading, car.halfWidth, car.halfLength, player.shape, player.centreHeight, police.pulls.side);
+      if (spot) {
+        this.driving = false;
+        car.driver = null;
+        car.ride.occupant = null;
+        player.bailOut(spot, spot.clone().sub(car.position).setY(0).normalize().multiplyScalar(2.2).setY(1.4));
+      }
+    }
+    if (police.released) {
+      this.theft = null;
+      player.placeAt(PRECINCT);
+      player.health = 1;
+      player.heading = Math.PI / 2;
     }
   }
 
@@ -355,7 +419,7 @@ export class Simulation {
     }
     props.blast(at, BLAST);
     this.alarm('blast', at);
-    const everyone = this.everyone.filter((p) => p.active).map((p) => p.body);
+    const everyone = [...this.everyone, ...this.police.officers].filter((p) => p.active).map((p) => p.body);
     if (!this.driving) everyone.push(player);
     for (const p of everyone) {
       if (p.posture === 'down' || p.posture === 'out') continue;

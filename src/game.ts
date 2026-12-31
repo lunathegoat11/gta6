@@ -12,7 +12,7 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
-import { PLAYER_LOOK, strangerLook } from './people/looks';
+import { PLAYER_LOOK, officerLook, strangerLook } from './people/looks';
 import type { Command, Player } from './player/player';
 import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
@@ -66,7 +66,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   player.heading = FACING_WEST + Math.PI;
   const figure = new Figure(PLAYER_LOOK);
   /** Everyone else on foot, each with a figure for every look they have had so far. */
-  const others = sim.everyone.map((who) => ({ who, looks: new Map<object, Figure>() }));
+  const others = [
+    ...sim.everyone.map((who) => ({ who, lookOf: strangerLook, looks: new Map<object, Figure>() })),
+    ...sim.police.officers.map((who) => ({ who, lookOf: officerLook, looks: new Map<object, Figure>() })),
+  ];
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
@@ -284,10 +287,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (!sim.driving) drawPerson(figure, player, blend, dt);
     figure.shadow.visible = !sim.driving;
-    for (const { who, looks } of others) {
+    for (const { who, looks, lookOf } of others) {
       for (const f of looks.values()) f.visible = false;
       if (!who.active) continue;
-      const look = strangerLook(who.face);
+      const look = lookOf(who.face);
       let f = looks.get(look);
       if (!f) {
         looks.set(look, (f = new Figure(look)));

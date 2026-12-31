@@ -1,5 +1,5 @@
 import {
-  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
+  AnimationMixer, BoxGeometry, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
   type AnimationAction, type Bone,
 } from 'three';
 import type { Look } from '../people/looks';
@@ -55,6 +55,7 @@ export class Figure {
   private middle = new Vector3();
   private reach = new Quaternion();
   private size: number;
+  private gun: Group | null = null;
 
   constructor(look: Look) {
     this.size = SCALE * look.tall;
@@ -133,7 +134,9 @@ export class Figure {
     this.lay('punch', swing >= 0 && swing < PUNCH.ends - 0.1 ? 1 : 0, jab, moving, dt);
     this.lay('hit', flinch < 0.42 ? 1 : 0, 0.1 + Math.min(flinch, 0.8), moving, dt);
     this.mixer.update(dt);
-    this.reachOut(player.reaching);
+    this.reachOut(Math.max(player.reaching, player.aiming));
+    if (this.gun) this.gun.visible = player.armed && player.aiming > 0.15;
+    else if (player.armed) this.draw();
 
     // Into the bend when turning at speed.
     this.model.position.set(0, 0, 0);
@@ -166,6 +169,7 @@ export class Figure {
     this.mixer.update(dt);
     this.drawnY = null;
     this.speed = this.air = this.landed = 0;
+    if (this.gun) this.gun.visible = false;
     this.placeShadow(at, ground);
   }
 
@@ -209,7 +213,24 @@ export class Figure {
     if (wanted) o.upper.time = o.legs.time = time;
   }
 
-  /** Both hands out for a car door. */
+  /** A pistol for the right hand. */
+  private draw(): void {
+    const g = new Group();
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number) => {
+      const m = new Mesh(new BoxGeometry(w, h, d), new MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.6 }));
+      m.position.set(x, y, z);
+      g.add(m);
+    };
+    // In the T-pose the right arm points along -x, so that is where the barrel goes.
+    part(0.19, 0.034, 0.028, -0.15, 0.045, 0, 0x15171a);
+    part(0.15, 0.022, 0.024, -0.135, 0.02, 0, 0x0c0d0e);
+    part(0.045, 0.1, 0.026, -0.08, -0.03, 0, 0x0c0d0e);
+    this.gun = g;
+    g.visible = false;
+    this.bones[BONES.indexOf('RightHand')]!.add(g);
+  }
+
+  /** Both hands out, for a car door or to hold a gun. */
   private reachOut(share: number): void {
     if (share <= 0) return;
     for (const [bone, side] of [['LeftArm', -1], ['RightArm', 1]] as const) {
