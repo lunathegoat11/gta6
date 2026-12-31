@@ -23,6 +23,8 @@ export function addHud(root: HTMLElement) {
   const body = add('body');
   body.innerHTML = 'You<div class="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
   const warning = add('warning');
+  const wanted = add('wanted');
+  wanted.hidden = true;
   warning.setAttribute('role', 'alert');
   const blackout = add('blackout');
   blackout.textContent = 'Out cold';
@@ -77,6 +79,12 @@ export function addHud(root: HTMLElement) {
     setWarning(text: string): void {
       if (warning.textContent !== text) warning.textContent = text;
       if (warning.hidden !== !text) warning.hidden = !text;
+    },
+    /** 0 to 3 stars; nothing is shown at 0. */
+    setWanted(stars: number): void {
+      const text = stars > 0 ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
+      if (wanted.textContent !== text) wanted.textContent = text;
+      if (wanted.hidden !== !text) wanted.hidden = !text;
     },
     /** Fades to black while the player is unconscious. */
     setOut(out: boolean): void {

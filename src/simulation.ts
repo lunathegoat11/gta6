@@ -2,9 +2,10 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { Crowd } from './people/crowd';
-import { People } from './people/people';
+import { People, type Person } from './people/people';
+import { Police } from './police/police';
 import { Player, type Command } from './player/player';
-import { Traffic, type ParkedPlan } from './traffic/traffic';
+import { Traffic, runsInto, type ParkedPlan } from './traffic/traffic';
 import type { TrafficCar } from './traffic/trafficCar';
 import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
@@ -34,6 +35,10 @@ export class Simulation {
   readonly people: People;
   /** Pedestrians who only walk about and run from traffic. */
   readonly crowd: Crowd;
+  /** Wanted level and the chasing police cars. */
+  readonly police: Police;
+  private hitAt = new Map<Person, number>();
+  private ticks = 0;
   driving = false;
   /** Explosions this tick, at road level. */
   readonly blasts: { at: Vector3; ride: Ride }[] = [];
@@ -55,6 +60,7 @@ export class Simulation {
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked);
     this.people = new People(world, this.traffic, this.car);
     this.crowd = new Crowd(world, this.traffic, 10, new Random(4242), this.player.feet);
+    this.police = new Police(this.traffic);
   }
 
   /** The car whose door the player can reach, or null. */
@@ -111,6 +117,7 @@ export class Simulation {
     }
     if (theft.time < (theft.occupied ? FULL_CAR : EMPTY_CAR)) return;
     this.theft = null;
+    this.police.report();
     this.swapWith(target);
     this.sitDown(pedals);
   }
@@ -162,6 +169,8 @@ export class Simulation {
     this.theft = null;
     this.people.reset();
     this.crowd.reset(this.player.feet);
+    this.police.reset();
+    this.hitAt.clear();
     if (!this.driving && Math.hypot(player.feet.x - place.car.x, player.feet.z - place.car.z) > 3) {
       const old = this.traffic.cars.find((c) => c.ride === this.own);
       if (old) this.swapWith(old);
@@ -186,6 +195,9 @@ export class Simulation {
     traffic.tick(this.driving);
     people.tick(this.driving ? car.position : player.feet);
     this.crowd.tick(this.driving ? car.position : player.feet);
+    this.police.tick(this.driving ? car.position : player.feet);
+    this.ticks++;
+    if (this.driving && car.velocity.length() > 4) this.runDown();
     if (!this.driving && player.posture !== 'down' && player.posture !== 'out') {
       const runner = traffic.hitting(player);
       if (runner) {
@@ -200,6 +212,20 @@ export class Simulation {
     car.read();
     props.read();
     traffic.read();
+  }
+
+  /** The player's car runs over someone on the sidewalk. Each person counts once every few seconds. */
+  private runDown(): void {
+    for (const p of this.crowd.all) {
+      const { body } = p;
+      if (!p.active || body.posture !== 'up') continue;
+      if (!runsInto(this.car, this.car.position.y - RIDE, body.feet)) continue;
+      const last = this.hitAt.get(p);
+      if (last !== undefined && this.ticks - last < 300) continue;
+      this.hitAt.set(p, this.ticks);
+      body.struck(this.car.velocity);
+      this.police.report();
+    }
   }
 
   /** Throws and hurts everything near a car that blew up. */

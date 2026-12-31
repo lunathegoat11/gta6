@@ -59,4 +59,8 @@ canvas { display: block; touch-action: none; cursor: grab; }
   position: fixed; left: 50%; top: 18%; transform: translateX(-50%); pointer-events: none;
   padding: 10px 18px; border-radius: 6px; background: #c8321c; color: #fff; font-size: 19px; font-weight: 750; white-space: nowrap;
 }
-.warning[hidden], .speed[hidden], .prompt[hidden] { display: none; }
+.wanted {
+  position: fixed; right: 20px; top: 16px; pointer-events: none;
+  padding: 6px 12px; border-radius: 6px; background: rgb(12 14 18 / 82%); color: #f4c430; font-size: 22px; letter-spacing: 2px;
+}
+.warning[hidden], .speed[hidden], .prompt[hidden], .wanted[hidden] { display: none; }

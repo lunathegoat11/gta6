@@ -246,6 +246,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     hud.setSpeed(sim.driving ? car.speed : null);
     hud.setHealth(car.health, player.health);
     hud.setOut(player.posture === 'out' && !sim.driving);
+    hud.setWanted(sim.police.stars);
 
     let fov = 62;
     if (flying) {
