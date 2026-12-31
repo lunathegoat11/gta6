@@ -8,7 +8,7 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 131 tests, one to three minutes
+npm test           # 132 tests, one to three minutes
 npm run build
 ```
 
@@ -25,7 +25,8 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 - Crashes cost by speed: nothing at 5 mph, a wreck at 60, death at 90 into a wall. The other car and the driver suffer too
 - Wasted screen, and a reputation from Clean to Irredeemable. The last one is for good (T resets it)
 - People: walk, look, flee, fight, fall. They react to bumps, punches, explosions, crashes and cars coming at them
-- Realistic people: 26 characters from Microsoft Rocketbox, with bought clothes and wounds showing on them
+- Realistic people: 27 characters from Microsoft Rocketbox. They blink, talk and
+  scream, sit at the wheel, and show bought clothes and wounds. Dana is one of them
 - Punching: click, or Q
 - Hollow Point Guns, a shop you can walk into (green dot on the radar): clerk, menu, money, ammunition. Four guns:
   Glock 17, MP5, Remington 870, Colt M4. Names, prices and power are in `SPECS` in `src/weapons/arsenal.ts`
@@ -40,8 +41,8 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 ## Weak or missing
 
 - You can't shoot from a car, and guns have no reloading movement, only the sound and the wait
-- Dana, the mission contact, is a glowing ring and a text box, not a person. Asking what is in the package does the same as agreeing
-- Faces don't move and mouths don't talk. Every other shop window shows the same shelves
+- Asking Dana what is in the package does the same as agreeing
+- Nobody has a voice; mouths move without sound. Every other shop window shows the same shelves
 - The buildings beyond our block are pictures on boxes; it shows on corners you drive past
 - One block to walk around. The others are there but closed
 - Sound is generated in code: city, engine, tires, sirens, shots, crashes. No voices or music. It has only been checked by its code, not by ear

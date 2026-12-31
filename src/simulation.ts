@@ -1,7 +1,9 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
+import { MEET } from './mission/mission';
 import { Crowd } from './people/crowd';
+import { DANA } from './people/looks';
 import { People } from './people/people';
 import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
@@ -33,6 +35,7 @@ const WITNESS = 22; // metres from which someone sees a punch and calls it in
 const CROWD = 16;
 const CLERK_FACE = 48; // a sturdy fellow who doesn't scare easily
 const EARSHOT = 55; // metres from which someone hears a gun and calls it in
+const HOME = new Vector3(MEET.x, 0.2, MEET.z + 0.35);
 const STILL: Command = { x: 0, z: 0, run: false };
 const PRECINCT = new Vector3(-61, 0.2, 25); // where the player walks free after an arrest
 
@@ -71,6 +74,8 @@ export class Simulation {
   clicked = false;
   /** Someone is in the sights. */
   onTarget = false;
+  /** Waits on the sidewalk with an errand. */
+  readonly dana: Person;
   readonly shops: Shop[];
   /** Money taken at gunpoint this tick. */
   loot = 0;
@@ -109,6 +114,9 @@ export class Simulation {
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
     this.people = new People(world, this.traffic);
     this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
+    this.dana = new Person(world);
+    this.dana.appear(DANA, HOME);
+    this.dana.body.heading = 0;
     this.rooms = plan.shops;
     this.shops = plan.shops.map((shop, i) => {
       const clerk = new Person(world);
@@ -116,7 +124,7 @@ export class Simulation {
       const guests = shop.guests.map(() => new Person(world));
       return { plan: shop, clerk, guests, emptied: 0 };
     });
-    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests])];
+    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911));
   }
@@ -266,6 +274,7 @@ export class Simulation {
     people.tick(street);
     this.crowd.tick(street);
     this.keepShops(street);
+    this.keepDana(street);
     this.throwPunches();
     this.runDown();
     this.enforce();
@@ -436,6 +445,29 @@ export class Simulation {
       Math.hypot(player.feet.x - plan.customer.x, player.feet.z - plan.customer.z) < 1.7
       && clerk.active && clerk.body.posture === 'up' && (clerk.state === 'walk' || clerk.state === 'look')
       && Math.hypot(clerk.body.feet.x - plan.clerk.x, clerk.body.feet.z - plan.clerk.z) < 1.5) ?? null;
+  }
+
+  /** Whether Dana is at her place and ready to talk. */
+  get danaReady(): boolean {
+    const { dana } = this;
+    return dana.active && dana.body.posture === 'up' && (dana.state === 'walk' || dana.state === 'look') && dana.body.feet.distanceTo(HOME) < 1.2;
+  }
+
+  private keepDana(street: Street): void {
+    const { dana, player } = this;
+    const at = this.driving ? this.car.position : player.feet;
+    const away = Math.hypot(at.x - HOME.x, at.z - HOME.z);
+    const { feet } = dana.body;
+    const far = Math.hypot(feet.x - HOME.x, feet.z - HOME.z);
+    // She is always back by the next time.
+    if (away > 60 && (!dana.active || far > 0.8 || dana.body.posture === 'out')) dana.appear(DANA, HOME);
+    if (!dana.active) return;
+    dana.live(street, ({ body, command }) => {
+      if (far > 0.35) {
+        command.x = (HOME.x - feet.x) / Math.max(far, 1);
+        command.z = (HOME.z - feet.z) / Math.max(far, 1);
+      } else body.turnTo(away < 9 && !this.driving ? Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z) : 0);
+    });
   }
 
   private keepShops(street: Street): void {

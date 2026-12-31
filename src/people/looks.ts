@@ -73,4 +73,8 @@ const CLUB: Look[] = [
   person('Business_Male_05', 0x24262b, 0x6d3f86, 0x7a4d33, 0x23262e, 0x0f0d0b, 0x0c0c0d, 1),
 ];
 
-export const strangerLook = (face: number): Look => (face >= 2000 ? CLUB[(face - 2000) % CLUB.length]! : STRANGERS[face % STRANGERS.length]!);
+/** Dana, who hands out the errands. */
+export const DANA = 3000;
+const DANA_LOOK = person('Female_Adult_07', 0x3a2420, 0x7a2530, 0xd8ab88, 0x5f7894, 0x3a2418, 0x4a2c20, 1);
+
+export const strangerLook = (face: number): Look => (face === DANA ? DANA_LOOK : face >= 2000 ? CLUB[(face - 2000) % CLUB.length]! : STRANGERS[face % STRANGERS.length]!);

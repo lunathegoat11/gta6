@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { MathUtils, PointLight,
+import { OctahedronGeometry, MathUtils, PointLight,
   ACESFilmicToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
@@ -117,7 +117,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     ring.position.set(at.x, 2, at.z);
     return ring;
   };
-  const meetRing = marker(MEET, 0xf4c430);
+  /** Turns slowly over Dana's head while she has work. */
+  const meetRing = new Mesh(new OctahedronGeometry(0.13).scale(1, 1.5, 1), new MeshBasicMaterial({ color: 0xf4c430 }));
   const dropRing = marker(DROP, 0x4fc3f7);
   scene.add(meetRing, dropRing);
   let shownPhase = '';
@@ -138,14 +139,20 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const wardrobe = new Wardrobe();
   /** How drunk the player is, 0 to 1. */
   let drunk = 0;
+  /** Who is behind the counter the player stands at. */
+  let served: Player | null = null;
   const customer = {
     arsenal, player, wardrobe, pictures,
     dressed: () => {
       figure.dress(wardrobe.look);
+      garage.dress(wardrobe.look);
       sim.unknown = 90;
     },
     drank: (booze: number) => { drunk = MathUtils.clamp(drunk + booze, 0, 1); },
-    paid: (did: boolean) => (did ? sound.till() : sound.click()),
+    paid: (did: boolean) => {
+      if (served) served.speaking = 1.3;
+      return did ? sound.till() : sound.click();
+    },
   };
   for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
@@ -299,6 +306,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
         if (sim.police.stars > 0) hud.flash('“Not with the police after you.”');
         else {
           shop.show(counterOf(counter.plan.kind, customer));
+          counter.clerk.body.speaking = 1.8;
+          served = counter.clerk.body;
           document.exitPointerLock();
         }
       } else if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
@@ -317,8 +326,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
         sound.till();
       }
       hud.setDialogue(mission.dialogue);
+      if (mission.phase === 'talk') sim.dana.body.speaking = 6;
     }
-    meetRing.visible = mission.phase === 'meet';
+    meetRing.visible = mission.phase === 'meet' && sim.danaReady;
+    meetRing.position.copy(sim.dana.body.feet).y += 2.15 + Math.sin(performance.now() / 420) * 0.05;
+    meetRing.rotation.y += dt * 1.6;
     dropRing.visible = mission.phase === 'drive';
     hud.setObjective(mission.objective);
     if (!flying && !sim.driving && input.takePress('KeyR') && arsenal.reload()) sound.click(3);
@@ -358,7 +370,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       }
       mission.tick({
         playerX: player.feet.x, playerZ: player.feet.z, inCar: sim.driving, carX: car.position.x, carZ: car.position.z,
-        carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
+        carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars, contact: sim.danaReady,
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const { at, size, drag } of sim.spills) {

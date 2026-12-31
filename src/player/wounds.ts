@@ -1,4 +1,4 @@
-import { DoubleSide, MeshStandardMaterial, Vector3, Vector4 } from 'three';
+import { DoubleSide, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import type { Body } from './bodies';
 
 export const MOST = 8;
@@ -18,6 +18,18 @@ export function woundAt(at: Vector3, size: number): Wound {
   return { x: Math.sin(around) * 0.17, y, z: Math.cos(around) * 0.12, size, age: 0 };
 }
 
+/** Turns eyelids around the eyes and the chin around the jaw, before the skeleton moves the head. */
+const FACE = /* glsl */ `
+  attribute vec4 aFace;
+  uniform vec2 uFace;
+  uniform vec4 uSkull;
+  uniform float uClose;
+  vec3 hinge(vec3 p, vec2 at, float angle) {
+    vec2 d = p.yz - at;
+    float c = cos(angle), s = sin(angle);
+    return vec3(p.x, at + vec2(d.x * c - d.y * s, d.x * s + d.y * c));
+  }`;
+
 /**
  * Dyes clothes and leaves skin alone. Folds stay, because only the color changes and not how light or dark a spot is
  * compared with the cloth around it. The head has its own part of the sheet, to the right of the body's.
@@ -34,7 +46,9 @@ const DYE = /* glsl */ `
   }`;
 
 /** Clothes that can soak up blood. Every person has their own, but the graphics card sees one program. */
-export function clothes(body?: Body): { material: MeshStandardMaterial; stains: Vector4[]; dyes: Vector4[] } {
+export function clothes(body?: Body, seated = false): { material: MeshStandardMaterial; stains: Vector4[]; dyes: Vector4[]; face: Vector2 } {
+  /** How far the eyes are shut and the mouth is open, 0 to 1. */
+  const face = new Vector2();
   const stains = Array.from({ length: MOST }, () => new Vector4(0, -9, 0, 0));
   /** Jacket, pants and shoes: a color, and how much of it. */
   const dyes = Array.from({ length: 3 }, () => new Vector4());
@@ -44,9 +58,19 @@ export function clothes(body?: Body): { material: MeshStandardMaterial; stains: 
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uStains'] = { value: stains };
     shader.uniforms['uDyes'] = { value: dyes };
+    shader.uniforms['uFace'] = { value: face };
+    if (body) shader.uniforms['uSkull'] = { value: new Vector4(...body.face.eye, ...body.face.jaw) };
+    if (body) shader.uniforms['uClose'] = { value: body.face.close };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRest;
+        ${seated ? 'attribute vec3 aRest;' : ''}
+        ${body && !seated ? FACE : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRest = ${seated ? 'aRest' : 'position'};
+        ${body && !seated ? `
+        transformed = hinge(transformed, uSkull.xy, uFace.x * (aFace.x * uClose - aFace.y * 0.12));
+        transformed = hinge(transformed, uSkull.zw, uFace.y * aFace.z * 0.2);` : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vRest;
@@ -66,6 +90,6 @@ export function clothes(body?: Body): { material: MeshStandardMaterial; stains: 
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.005, 0.006), vec3(0.055, 0.001, 0.002), soaked), soaked * 0.94);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, soaked);');
   };
-  material.customProgramCacheKey = () => (body ? 'realistic' : 'clothes');
-  return { material, stains, dyes };
+  material.customProgramCacheKey = () => (body ? (seated ? 'seated' : 'realistic') : 'clothes');
+  return { material, stains, dyes, face };
 }

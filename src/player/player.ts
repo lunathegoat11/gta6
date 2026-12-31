@@ -70,6 +70,9 @@ export class Player {
   health = 1;
   /** What is left of a bulletproof vest, 1 when new. */
   armor = 0;
+  /** Seconds they go on talking or screaming, for the face. */
+  speaking = 0;
+  screaming = 0;
   /** Hands up, 0 to 1. */
   yielding = 0;
   posture: Posture = 'up';

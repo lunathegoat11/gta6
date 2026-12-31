@@ -9,10 +9,12 @@ export interface Body {
   joints: Vector3[];
   map: Texture;
   normalMap: Texture;
+  /** Height and depth of the eyes and of the hinge of the jaw, and the angle a lid turns to close. */
+  face: { eye: [number, number]; jaw: [number, number]; close: number };
 }
 
 type Span = [offset: number, length: number];
-interface Entry { height: number; joints: [number, number, number][]; position: Span; normal: Span; uv: Span; skin: Span; weight: Span; index: Span }
+interface Entry { height: number; face: Body['face']; lids: Span; joints: [number, number, number][]; position: Span; normal: Span; uv: Span; skin: Span; weight: Span; index: Span }
 
 /** Filled by loadBodies. While it is empty, as in tests, people are drawn from simple shapes. */
 export const bodies = new Map<string, Body>();
@@ -36,7 +38,8 @@ export async function loadBodies(renderer: WebGLRenderer): Promise<void> {
     g.setAttribute('uv', new BufferAttribute(new Uint16Array(data, ...e.uv), 2, true));
     g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(data, ...e.skin), 4));
     g.setAttribute('skinWeight', new BufferAttribute(new Uint8Array(data, ...e.weight), 4, true));
+    g.setAttribute('aFace', new BufferAttribute(new Uint8Array(data, ...e.lids), 4, true));
     g.setIndex(new BufferAttribute(new Uint16Array(data, ...e.index), 1));
-    bodies.set(name, { geometry: g, joints: e.joints.map((j) => new Vector3(...j)), map, normalMap });
+    bodies.set(name, { geometry: g, joints: e.joints.map((j) => new Vector3(...j)), map, normalMap, face: e.face });
   }));
 }

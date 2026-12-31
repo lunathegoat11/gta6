@@ -38,6 +38,7 @@ type Base = Extract<ClipName, 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'h
 
 const dye = new Color();
 const [LEFT_ARM, RIGHT_ARM] = [BONES.indexOf('LeftArm'), BONES.indexOf('RightArm')];
+const BLINK = 0.17; // seconds from open to shut to open
 const TUCK = 0.15; // radians the arms come closer to the body
 
 type Still = 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop';
@@ -75,6 +76,10 @@ export class Figure {
   /** What the clips themselves wanted, before it was fitted to this body. */
   private clean: { hips: Vector3; arms: Quaternion[] } | null = null;
   private beanie: Mesh | null = null;
+  /** Seconds until the next blink, how long they have been speaking, and how far the mouth is open. */
+  private blink = Math.random() * 4;
+  private words = Math.random() * 99;
+  private mouth = 0;
   private guns = new Map<Player['gun'], Object3D>();
 
   constructor(look: Look) {
@@ -122,6 +127,7 @@ export class Figure {
   update(player: Player, at: Vector3, ground: number, dt: number): void {
     this.turn(player.heading, dt);
     this.bleed(player, dt);
+    this.express(player, dt);
     // Smooth curb steps on the ground, follow exactly in the air.
     this.drawnY = this.drawnY === null || !player.grounded ? at.y : MathUtils.damp(this.drawnY, at.y, 22, dt);
 
@@ -177,6 +183,7 @@ export class Figure {
   /** Tumbling, lying still, or getting up again. turn is how the body lies. */
   updateDown(player: Player, at: Vector3, turn: Quaternion, ground: number, dt: number): void {
     this.bleed(player, dt);
+    this.express(player, dt);
     const rising = player.posture === 'rising';
     const up = MathUtils.smootherstep(rising ? player.rise : 0, 0.1, 0.95);
     if (!rising) {
@@ -200,6 +207,31 @@ export class Figure {
     this.speed = this.air = this.landed = 0;
     for (const model of this.guns.values()) model.visible = false;
     this.placeShadow(at, ground);
+  }
+
+  /** Blinks, talks, screams. The dead do none of it: their eyes are half shut and the mouth hangs open. */
+  private express(who: Player, dt: number): void {
+    const { face } = this.cloth;
+    who.speaking = Math.max(0, who.speaking - dt);
+    who.screaming = Math.max(0, who.screaming - dt);
+    if (who.health <= 0) {
+      face.x = MathUtils.damp(face.x, 0.62, 2.5, dt);
+      face.y = MathUtils.damp(face.y, 0.4, 2.5, dt);
+      return;
+    }
+    this.blink -= dt;
+    if (this.blink < -BLINK) this.blink = Math.random() < 0.15 ? 0.12 : 1.6 + Math.random() * 4;
+    // Shut quickly, open again a little slower.
+    const t = -this.blink / BLINK;
+    face.x = this.blink > 0 ? 0 : t < 0.35 ? t / 0.35 : 1 - (t - 0.35) / 0.65;
+    if (who.flinch < 0.3) face.x = 1;
+    this.words += dt;
+    const w = this.words;
+    // Syllables come in groups, with a breath between them.
+    const talk = Math.max(0, Math.sin(w * 21) * 0.5 + Math.sin(w * 13.3 + 1) * 0.4 + 0.25) * (Math.sin(w * 2.3) > -0.75 ? 1 : 0);
+    const open = who.screaming > 0 ? 0.85 + 0.15 * Math.sin(w * 31) : who.speaking > 0 ? talk * 0.62 : 0;
+    this.mouth = MathUtils.damp(this.mouth, open, 24, dt);
+    face.y = this.mouth;
   }
 
   /** Wounds soak through the clothes, quickly at first. */

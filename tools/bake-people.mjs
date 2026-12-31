@@ -114,6 +114,9 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.fbx')).sort())
     return m;
   };
 
+  // Eyelids and jaw: the skeleton has no bones for them, so the game bends them itself. How much each point follows.
+  const FACE = [/EyeBlinkTop$/, /EyeBlinkBottom$/, /MJaw$|MBottomLip$|MouthBottom$|MTongue$/];
+  const faces = [];
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -142,15 +145,19 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.fbx')).sort())
         sum.set(0, 0, 0);
         nsum.set(0, 0, 0);
         const share = new Map();
+        const lids = [0, 0, 0];
         for (let k = 0; k < 4; k++) {
           const w = g.attributes.skinWeight.getComponent(i, k);
           if (w <= 0) continue;
           const bone = list[g.attributes.skinIndex.getComponent(i, k)];
           const m = move(bone);
+          FACE.forEach((f, which) => { if (f.test(bone.name)) lids[which] += w; });
+          if (/MouthCorner$/.test(bone.name)) lids[2] += w * 0.45;
           sum.addScaledVector(q.copy(p).applyMatrix4(m), w);
           nsum.addScaledVector(q.copy(n).transformDirection(m), w);
           share.set(follow.get(bone), (share.get(follow.get(bone)) ?? 0) + w);
         }
+        faces.push(...lids, 0);
         positions.push(sum.x, sum.y, sum.z);
         nsum.normalize();
         normals.push(nsum.x, nsum.y, nsum.z);
@@ -177,7 +184,19 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.fbx')).sort())
   for (let i = 1; i < positions.length; i += 3) positions[i] -= floor;
   for (const j of Object.values(joint)) j.y -= floor;
 
+  // The most any lid point follows its bone; that point has to close all the way.
+  const most = [0, 1].map((k) => Math.max(0.01, ...faces.filter((_, i) => i % 4 === k)));
+  for (let i = 0; i < faces.length; i++) if (i % 4 < 2) faces[i] /= most[i % 4];
+  /** Height and depth of something in the head, which is never turned. */
+  const spot = (n) => {
+    const p = at(n).applyMatrix4(move(src[n]));
+    return [+(p.y - floor).toFixed(4), +p.z.toFixed(4)];
+  };
+  const [eye, jaw, lid, under] = ['LEye', 'MJaw', 'LEyeBlinkTop', 'LEyeBlinkBottom'].map(spot);
+  const slope = ([y, z]) => Math.atan2(y - eye[0], z - eye[1]);
+
   let g = new BufferGeometry();
+  g.setAttribute('face', new BufferAttribute(Float32Array.from(faces), 4));
   g.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
   g.setAttribute('normal', new BufferAttribute(Float32Array.from(normals), 3));
   g.setAttribute('uv', new BufferAttribute(Float32Array.from(uvs), 2));
@@ -187,6 +206,8 @@ for (const file of readdirSync(folder).filter((f) => f.endsWith('.fbx')).sort())
   const a = g.attributes;
   people[name] = {
     height: +(top - floor).toFixed(3),
+    face: { eye, jaw, close: +(slope(lid) - slope(under)).toFixed(3) },
+    lids: push(Uint8Array.from(a.face.array, (v) => Math.round(v * 255))),
     joints: bones.map(({ name: n, parent }) => joint[n].clone().sub(parent < 0 ? new Vector3() : joint[NAMES[parent]]).toArray().map((v) => +v.toFixed(4))),
     position: push(Int16Array.from(a.position.array, (v) => Math.round(v * 14000))), // up to 2.3 m
     normal: push(Int8Array.from(a.normal.array, (v) => Math.round(v * 127))),

@@ -434,7 +434,7 @@ function build(kind: CarKind): Bodywork {
   const y = d.cabin.from;
   const [zb, zf, w] = d.cabin.base;
   const seatAt = kind === 'van' ? 0.75 : Math.max(zb + 1.15, -0.45);
-  for (const s of [-1, 1]) trim.push(slab(0x1c1e22, 0.44, 0.42, 0.13, y + 0.1, seatAt - 0.12, { sides: 0.05 }, s * 0.38), slab(0x1c1e22, 0.22, 0.14, 0.09, y + 0.36, seatAt - 0.14, {}, s * 0.38));
+  for (const s of [-1, 1]) trim.push(slab(0x1c1e22, 0.44, 0.42, 0.13, y + 0.1, seatAt - 0.12, { sides: 0.05 }, s * 0.38), slab(0x1c1e22, 0.22, 0.14, 0.09, Math.min(y + 0.36, SIZES[kind].height - 0.27), seatAt - 0.16, {}, s * 0.38));
   trim.push(slab(DARK, w * 1.75, 0.1, 0.32, y + 0.0, zf - 0.36));
   trim.push(paint(new TorusGeometry(0.17, 0.016, 5, 14).rotateX(-0.45).translate(0.38, y + 0.08, seatAt + 0.52), DARK));
 

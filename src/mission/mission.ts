@@ -3,7 +3,7 @@ import { TICK } from '../core/physics';
 /** Where the mission happens, in metres. Both spots are on the sidewalk, away from the crowd's walking line. */
 export const MEET = { x: -40, z: 24 };
 export const DROP = { x: 52, z: -23 };
-export const MEET_REACH = 2.5;
+export const MEET_REACH = 3.2;
 export const DROP_REACH = 7;
 export const TIME_LIMIT = 90;
 const STOPPED = 5;
@@ -23,6 +23,8 @@ export interface Sight {
   carSpeed: number;
   carBurning: boolean;
   stars: number;
+  /** Dana is there and in a state to talk. Taken as true if not given. */
+  contact?: boolean;
 }
 
 export type Phase = 'meet' | 'talk' | 'drive' | 'won' | 'failed';
@@ -73,7 +75,7 @@ export class Mission {
   /** Called every physics tick with the world as it is. */
   tick(sight: Sight): void {
     if (this.phase === 'meet') {
-      this.wait = Math.hypot(sight.playerX - MEET.x, sight.playerZ - MEET.z) < MEET_REACH;
+      this.wait = sight.contact !== false && Math.hypot(sight.playerX - MEET.x, sight.playerZ - MEET.z) < MEET_REACH;
       return;
     }
     if (this.phase !== 'drive') return;
@@ -104,7 +106,7 @@ export class Mission {
 
   /** Text for the objective line, or '' when there is none. */
   get objective(): string {
-    if (this.phase === 'meet') return 'Find Dana at the bench';
+    if (this.phase === 'meet') return 'Find Dana next to the club';
     if (this.phase === 'drive') return `Drop the package at the pier: ${Math.ceil(this.left)} s`;
     return '';
   }

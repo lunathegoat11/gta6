@@ -1,9 +1,13 @@
-import { Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type BufferGeometry, type Texture } from 'three';
+import { Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type BufferGeometry, type Texture, type Material,
+} from 'three';
 import { bodyworkFor, driverShape, type Bodywork } from './bodywork';
 import { Dents } from './dents';
+import { SIZES } from './ride';
 import type { Occupant, Ride } from './ride';
 import { PLAYER_LOOK, officerLook, strangerLook, type Look } from '../people/looks';
+import { seated } from '../player/seated';
 
+const SEATED = 0.93; // people in cars are a little smaller, as the cars' cabins are
 const SHATTERS = 0.35; // health at which the windows go
 /** Materials shared by every car, so fifty cars need a dozen of them and not two hundred. */
 class Finish {
@@ -17,7 +21,7 @@ class Finish {
 
   constructor(private env: Texture | null) {
     this.glass = new MeshStandardMaterial({
-      color: 0x05080a, roughness: 0.04, metalness: 0.1, envMap: env, envMapIntensity: 1.1, transparent: true, opacity: 0.72, depthWrite: false,
+      color: 0x05080a, roughness: 0.04, metalness: 0.1, envMap: env, envMapIntensity: 1.1, transparent: true, opacity: 0.56, depthWrite: false,
     });
     this.trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, envMap: env, envMapIntensity: 0.8 });
   }
@@ -34,11 +38,16 @@ class Finish {
     return m;
   }
 
-  person(who: Occupant, face: number): BufferGeometry {
-    const look: Look = who === 'player' ? PLAYER_LOOK : who === 'officer' ? officerLook(face) : strangerLook(face);
+  /** What the player wears. */
+  own: Look = PLAYER_LOOK;
+
+  person(who: Occupant, face: number): { geometry: BufferGeometry; material: Material } {
+    const look: Look = who === 'player' ? this.own : who === 'officer' ? officerLook(face) : strangerLook(face);
+    const real = seated(look);
+    if (real) return real;
     let g = this.people.get(look);
     if (!g) this.people.set(look, (g = driverShape(look.coat, look.skin, look.hair)));
-    return g;
+    return { geometry: g, material: this.cloth };
   }
 }
 
@@ -69,11 +78,22 @@ export class CarBody {
       this.root.add(this.glass);
     }
     if (this.work.seat) {
-      this.person = new Mesh(finish.person('stranger', ride.face), finish.cloth);
+      const { geometry, material } = finish.person('stranger', ride.face);
+      this.person = new Mesh(geometry, material);
       this.person.visible = false;
       this.person.position.set(...this.work.seat);
+      this.sitDown();
       this.root.add(this.person);
     }
+  }
+
+  /** Realistic people sit with their hips at the origin: under the roof with a hand's width to spare, and never above the seat. */
+  private sitDown(): void {
+    if (!this.person || !this.work.seat || !this.person.geometry.hasAttribute('aRest')) return;
+    const [x, y, z] = this.work.seat;
+    const top = this.person.geometry.boundingBox!.max.y * SEATED;
+    this.person.scale.setScalar(SEATED);
+    this.person.position.set(x, Math.min(y - 0.14, SIZES[this.ride.kind].height - 0.09 - top), z + 0.21);
   }
 
   /** Frees the shapes this car had to itself. The shared ones stay. */
@@ -119,13 +139,16 @@ export class CarBody {
         this.dents = null;
       }
     }
-    const now = `${ride.burnt} ${ride.health < SHATTERS} ${ride.occupant} ${ride.face}`;
+    const now = `${ride.occupant === 'player' ? JSON.stringify(this.finish.own.dyed) : ''}${ride.burnt} ${ride.health < SHATTERS} ${ride.occupant} ${ride.face}`;
     if (now === this.seen) return;
     this.seen = now;
     this.paint.material = ride.burnt ? this.finish.charred : this.finish.paint(ride.color);
     this.trim.material = ride.burnt ? this.finish.sooty : this.finish.trim;
     if (this.glass) this.glass.visible = ride.health >= SHATTERS;
-    if (this.person && ride.occupant) this.person.geometry = this.finish.person(ride.occupant, ride.face);
+    if (this.person && ride.occupant) {
+      Object.assign(this.person, this.finish.person(ride.occupant, ride.face));
+      this.sitDown();
+    }
   }
 }
 
@@ -138,6 +161,11 @@ export class Garage {
 
   constructor(env: Texture | null) {
     this.finish = new Finish(env);
+  }
+
+  /** The player changed clothes. */
+  dress(look: Look): void {
+    this.finish.own = look;
   }
 
   bodyOf(ride: Ride): CarBody {

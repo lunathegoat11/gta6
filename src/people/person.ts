@@ -124,6 +124,7 @@ export class Person {
       return;
     }
     this.fear.copy(from);
+    if (this.state !== 'flee' && seconds > 4) this.body.screaming = 0.8 + (1 - this.nerve) * 2.4;
     this.become('flee', seconds);
   }
 
@@ -142,6 +143,7 @@ export class Person {
   threatened(by: Player): void {
     if (this.body.posture !== 'up' || this.state === 'fight') return;
     this.fear.copy(by.feet);
+    if (this.state !== 'yield') this.body.speaking = 2.5;
     this.become('yield', 0.5);
   }
 
@@ -187,6 +189,7 @@ export class Person {
     this.body.stagger(push.multiplyScalar(1 + speed * 0.5), 0);
     if (this.state === 'fight' || this.state === 'flee') return;
     this.bumps++;
+    this.body.speaking = 1.6; // watch it
     if (this.bumps < PATIENCE) this.stare(by.feet, 1.8);
     else if (this.nerve > 0.5) this.fight(by);
     else this.flee(by.feet, 5);

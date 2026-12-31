@@ -13,6 +13,7 @@ async function meeting(face: number, away = 1.1) {
   const scene = await trafficScene({ size: 0, feet: [SPOT.x, SPOT.y, SPOT.z] });
   const { sim, player } = scene;
   for (const p of sim.crowd.all) p.vanish();
+  sim.dana.vanish(); // she would see it all
   scene.run(0.3); // the player's feet touch the ground
   const other = sim.crowd.all[0]!;
   // They have stopped at a shop window.
@@ -137,4 +138,22 @@ describe('people', () => {
     run(0.5);
     expect(sim.police.stars).toBe(1);
   });
+});
+
+describe('Dana', () => {
+  it('waits at her place, turns to the player, runs from gunfire and is back later', async () => {
+    const { sim, player, run } = await trafficScene({ size: 0 });
+    const { dana } = sim;
+    const home = dana.body.feet.clone();
+    player.placeAt(home.clone().add(new Vector3(2, 0, 1)));
+    run(1.5);
+    expect(sim.danaReady).toBe(true);
+    expect(Math.sin(dana.body.heading)).toBeGreaterThan(0.6);
+    sim.alarm('gunshot', player.feet);
+    run(3);
+    expect(sim.danaReady).toBe(false);
+    player.placeAt(home.clone().add(new Vector3(75, 0, 1)));
+    run(1);
+    expect(sim.danaReady).toBe(true);
+  }, 20000);
 });
