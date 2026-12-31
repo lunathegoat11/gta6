@@ -11,6 +11,7 @@ import { Player, type Command } from './player/player';
 import { addHud } from './ui/hud';
 import { Car, type Pedals } from './vehicle/car';
 import { CarModel } from './vehicle/carModel';
+import { SkidMarks } from './vehicle/skidMarks';
 import { createBlock } from './world/block';
 import { SOLID } from './world/solids';
 
@@ -50,7 +51,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const figure = new Figure(FACING_WEST + Math.PI);
   const car = new Car(world, CAR_SPAWN.x, CAR_SPAWN.z, CAR_SPAWN.heading);
   const carModel = new CarModel();
-  scene.add(figure.root, figure.shadow, carModel.root, carModel.shadow);
+  const skidMarks = new SkidMarks();
+  scene.add(figure.root, figure.shadow, carModel.root, carModel.shadow, skidMarks.mesh);
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 500);
   root.replaceChildren(renderer.domElement);
@@ -155,6 +157,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       car.tick();
       world.step();
       car.read();
+      skidMarks.record(car);
       unspent -= TICK;
     }
     const blend = unspent / TICK;

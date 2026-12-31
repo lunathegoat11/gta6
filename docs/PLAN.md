@@ -35,6 +35,7 @@ original characters, businesses and missions.
 ## Phase B: driving
 
 3. **One car.** (built, awaiting approval) Rapier raycast vehicle, body lean, handbrake, chase camera, enter and exit.
+   Tuned after playtest: gas works against the handbrake, slides hold an angle, grip returns over about 0.7 s, skid marks.
    Gets as many tuning rounds as it needs.
    *Done when:* driving in circles is fun with nothing else to do.
 4. **Crashes.** Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.
@@ -80,6 +81,7 @@ too much for this laptop in a browser. Puddles can fake reflections with the env
 
 ## Differences from the guide
 
+- Baseline after step 3: a stable 60 FPS on the owner's machine, before traffic, crowds or a second block.
 - The FPS counter is in step 1 instead of step 5, so every step is measured from the start.
 - Reactions come before police, because police respond to calls that pedestrians make.
 - The first mission waits until step 10, when there is driving, combat and police to use in it.

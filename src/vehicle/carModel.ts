@@ -43,7 +43,7 @@ export class CarModel {
   private wheels: Group[] = [];
   private tires: Mesh[] = [];
   private tail: MeshBasicMaterial;
-  private spin = 0;
+  private spin = [0, 0, 0, 0];
   private roll = 0;
   private pitch = 0;
   private up = new Vector3();
@@ -108,14 +108,15 @@ export class CarModel {
     this.pitch = MathUtils.damp(this.pitch, MathUtils.clamp(-car.pushForce * 0.0052, -0.06, 0.06) * settled, 8, dt);
     this.shell.rotation.set(this.pitch, 0, this.roll);
 
-    this.spin = (this.spin + (car.speed / WHEEL_RADIUS) * dt) % (Math.PI * 2);
     WHEELS.forEach((w, i) => {
       const length = car.vehicle.wheelSuspensionLength(i) ?? 0.2;
       const hub = this.wheels[i]!;
       hub.position.y = MathUtils.damp(hub.position.y, -0.17 - length, 30, dt);
       if (w.front) hub.rotation.y = car.steering;
-      // Locked wheels stop turning, which sells the handbrake.
-      if (!(car.driver?.handbrake && !w.front)) this.tires[i]!.rotation.x = this.spin;
+      // The rear wheels stop when locked and race when spun up.
+      const surface = w.front ? car.speed : car.rearSpin;
+      this.spin[i] = (this.spin[i]! + (surface / WHEEL_RADIUS) * dt) % (Math.PI * 2);
+      this.tires[i]!.rotation.x = this.spin[i]!;
     });
     this.tail.color.setHex(car.braking ? 0xff3322 : 0x6b1712);
 

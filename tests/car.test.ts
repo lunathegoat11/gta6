@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorld } from '../src/core/physics';
 import { Player } from '../src/player/player';
 import { Car } from '../src/vehicle/car';
+import { SkidMarks } from '../src/vehicle/skidMarks';
 import { layOutBlock } from '../src/world/block';
 import { Random } from '../src/world/random';
 import { SOLID } from '../src/world/solids';
@@ -84,18 +85,81 @@ describe('car', () => {
     }
   });
 
-  it('slides on the handbrake and can be caught again', async () => {
+  it('pulls away on the gas while the handbrake is on', async () => {
+    const { car, drive } = await setUp();
+    drive(2, 1, 0, true);
+    expect(car.speed).toBeGreaterThan(6);
+    expect(car.skid[2]).toBeGreaterThan(0.8); // rear tires spinning
+    expect(car.skid[0]).toBe(0); // front tires rolling
+  });
+
+  it('holds a drift on gas and handbrake without spinning out', async () => {
+    for (const side of [1, -1]) {
+      const { car, drive, reach } = await setUp();
+      reach(16);
+      drive(1.2, 1, side, true);
+      let least = 9;
+      let most = 0;
+      drive(2, 1, side, true, () => {
+        least = Math.min(least, -car.slipAngle * side);
+        most = Math.max(most, -car.slipAngle * side);
+      });
+      expect(least).toBeGreaterThan(0.5);
+      expect(most).toBeLessThan(0.95);
+      expect(car.velocity.length()).toBeGreaterThan(9);
+    }
+  });
+
+  it('swings the drift over when steering the other way', async () => {
     const { car, drive, reach } = await setUp();
-    reach(14);
-    const slip = () => Math.abs(Math.atan2(
-      car.velocity.x * car.forward.z - car.velocity.z * car.forward.x, Math.max(1, car.speed)));
-    let most = 0;
-    drive(0.9, 0, 1, true, () => (most = Math.max(most, slip())));
-    expect(most).toBeGreaterThan(0.35);
+    reach(18);
+    drive(1.2, 1, 1, true);
+    expect(car.slipAngle).toBeLessThan(-0.4);
+    drive(1.6, 1, -1, true);
+    expect(car.slipAngle).toBeGreaterThan(0.4);
+  });
+
+  it('spins round on the handbrake alone', async () => {
+    const { car, drive, reach } = await setUp();
+    reach(15);
+    const before = car.heading;
+    drive(1.5, 0, 1, true);
+    expect(Math.cos(car.heading - before)).toBeLessThan(-0.5); // more than 120 degrees
+  });
+
+  it('gets its grip back over time after the handbrake is released, not at once', async () => {
+    const { car, drive, reach } = await setUp();
+    reach(16);
+    drive(1.2, 1, 1, true);
     const heading = car.heading;
+    drive(0.2, 1);
+    expect(Math.abs(car.slipAngle)).toBeGreaterThan(0.3);
     drive(1.2, 1);
-    expect(slip()).toBeLessThan(0.1);
-    expect(Math.abs(car.heading - heading)).toBeLessThan(1); // no spin after letting go
+    expect(car.slide).toBe(0);
+    expect(Math.abs(car.slipAngle)).toBeLessThan(0.08);
+    expect(Math.abs(car.heading - heading)).toBeLessThan(1);
+  });
+
+  it('leaves no skid marks in ordinary driving, and joined-up ones in a slide', async () => {
+    const { world, car, drive, reach } = await setUp();
+    const marks = new SkidMarks();
+    const record = () => marks.record(car);
+    drive(1.5, 0.7, 0, false, record);
+    drive(1, 0.3, 0.5, false, record);
+    drive(1, -1, 0, false, record);
+    expect(marks.count).toBe(0);
+    drive(2, 0, 0);
+    reach(16);
+    drive(2, 1, 1, true, record);
+    expect(marks.count).toBeGreaterThan(100);
+
+    const p = marks.mesh.geometry.getAttribute('position');
+    for (let i = 0; i < marks.count * 4; i += 4) {
+      const length = Math.hypot(p.getX(i + 1) - p.getX(i), p.getZ(i + 1) - p.getZ(i));
+      expect(length).toBeLessThan(0.8);
+      expect(p.getY(i)).toBeCloseTo(0.025, 2);
+    }
+    world.free();
   });
 
   it('climbs a curb instead of stopping at it', async () => {

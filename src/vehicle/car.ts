@@ -18,8 +18,16 @@ export const TUNING = {
   steerRate: 5.5,
   grip: 0.9,
   rearGrip: 0.9,
-  driftGrip: 0.26, // rear grip while the handbrake is held
-  catchSlide: 5, // how firmly a slide is straightened once the handbrake is off
+  slideGrip: 0.55, // friction of rear tires that are scrubbing instead of rolling
+  letGo: 9, // how fast the rear breaks loose when the handbrake is pulled, per second
+  bite: 1.5, // how fast it grips again after release: about two thirds of a second
+  bitePower: 0.6, // slower while still on the gas and turning, so a slide can be held
+  spinSpeed: 25, // surface speed of rear tires spun up by gas and handbrake together
+  powerSpin: 9, // extra wheelspin that keeps a slide going on the gas alone
+  counterSteer: 0.95, // how much the front wheels turn into a slide on their own
+  driftAngle: 0.72, // with the gas on, slides settle near this angle (41 degrees) instead of spinning
+  spinLimit: 2.6, // fastest rotation in a slide, radians per second
+  catchSlide: 5, // how firmly the car straightens once its tires grip again
   spring: 32,
 };
 
@@ -62,12 +70,21 @@ export class Car {
   sideForce = 0;
   pushForce = 0;
   steering = 0;
+  /** 0 when the rear tires grip, 1 when they have fully let go. */
+  slide = 0;
+  /** Speed of the rear tires' surface: zero when locked, above road speed when spinning. */
+  rearSpin = 0;
+  /** How hard each tire is scrubbing the road, 0 to 1. Order as in WHEELS. */
+  readonly skid = [0, 0, 0, 0];
   braking = false;
   driver: Pedals | null = null;
   readonly body: RAPIER.RigidBody;
   readonly vehicle: RAPIER.DynamicRayCastVehicleController;
   private left = new Vector3();
+  private push = new Vector3();
   private lastVelocity = new Vector3();
+  /** How fast the direction of travel is turning, radians per second. */
+  private pathTurn = 0;
 
   constructor(private world: RAPIER.World, x: number, z: number, heading: number) {
     const { mass } = TUNING;
@@ -124,7 +141,19 @@ export class Car {
 
     // Full lock when parking, a few degrees at speed.
     const lock = MathUtils.lerp(T.steerFast, T.steerSlow, (1 - fast) ** 2.4);
-    this.steering = MathUtils.damp(this.steering, steer * lock, T.steerRate * (steer === 0 ? 1.6 : 1), TICK);
+    const drift = this.driver && this.speed > 3 ? this.slipAngle : 0;
+    // In a slide the driver gets more lock, and the front wheels follow the direction of travel.
+    const aim = steer * MathUtils.lerp(lock, Math.max(lock, 0.3), this.slide) + drift * T.counterSteer * this.slide;
+    this.steering = MathUtils.damp(
+      this.steering, MathUtils.clamp(aim, -T.steerSlow, T.steerSlow), T.steerRate * (steer === 0 ? 1.6 : 1), TICK,
+    );
+
+    // Rear tires let go quickly and find their grip again gradually.
+    if (this.driver && handbrake) this.slide = Math.min(1, this.slide + T.letGo * TICK);
+    else {
+      const holding = throttle > 0 && steer !== 0 && Math.abs(drift) > 0.15;
+      this.slide = Math.max(0, this.slide - (holding ? T.bitePower : T.bite) * TICK);
+    }
 
     let engine = 0;
     let brake = 0;
@@ -137,22 +166,62 @@ export class Car {
     } else {
       brake = T.coast;
     }
-    this.braking = this.driver !== null && (brake === T.brake || handbrake);
+    // The handbrake locks the rear wheels, but with gas they spin instead, so the car keeps moving.
+    const spinning = handbrake && throttle !== 0 && brake === 0;
+    const locked = handbrake && !spinning;
+    let surface = this.speed;
+    if (locked) surface = 0;
+    else if (spinning) surface = throttle * (throttle > 0 ? T.spinSpeed : T.reverseSpeed);
+    else if (throttle > 0) surface += T.powerSpin * this.slide;
+    this.rearSpin = MathUtils.damp(this.rearSpin, surface, locked ? 25 : 9, TICK);
+    this.braking = this.driver !== null && (brake === T.brake || locked);
 
     WHEELS.forEach((w, i) => {
-      const drifting = handbrake && !w.front;
       this.vehicle.setWheelSteering(i, w.front ? this.steering : 0);
+      // Rapier handles tires that grip; scrub() takes over as the rear ones let go.
+      const hold = w.front ? 1 : 1 - this.slide;
       // Mostly rear-wheel drive; some at the front keeps it easy to straighten out.
-      this.vehicle.setWheelEngineForce(i, drifting ? 0 : engine * (w.front ? 0.15 : 0.35));
-      this.vehicle.setWheelBrake(i, drifting ? T.handbrake : brake * (w.front ? 1.15 : 0.85));
-      this.vehicle.setWheelFrictionSlip(i, drifting ? T.driftGrip : w.front ? T.grip : T.rearGrip);
+      this.vehicle.setWheelEngineForce(i, spinning ? 0 : engine * (w.front ? 0.15 : 0.35) * hold);
+      this.vehicle.setWheelBrake(i, (locked && !w.front ? T.handbrake : brake * (w.front ? 1.15 : 0.85)) * hold);
+      this.vehicle.setWheelFrictionSlip(i, w.front ? T.grip : T.rearGrip * hold);
     });
     const slip = Math.abs(this.velocity.dot(this.left));
-    if (!handbrake && slip > 1.5 && this.wheelsDown > 2) {
+    if (this.driver && this.wheelsDown > 2) {
       const spin = this.body.angvel();
-      this.body.setAngvel({ x: spin.x, y: spin.y * Math.exp(-T.catchSlide * TICK), z: spin.z }, true);
+      let turn = spin.y;
+      if (!handbrake && slip > 1.5) turn *= Math.exp(-T.catchSlide * (1 - this.slide) * TICK);
+      if (throttle > 0 && this.slide > 0 && this.speed > 3) {
+        // Rotation may keep up with the bend, but only add to the slide until it reaches its angle.
+        // Steering into the bend holds the full angle, letting go halves it, steering away swings it over.
+        const outward = -Math.sign(drift);
+        const angle = T.driftAngle * (steer === 0 ? 0.5 : steer * outward > 0 ? 1 : 0);
+        const most = this.pathTurn * outward + (angle - Math.abs(drift)) * 5;
+        if (turn * outward > most) turn = MathUtils.damp(turn, most * outward, 14, TICK);
+      }
+      if (Math.abs(turn) > T.spinLimit) turn = MathUtils.damp(turn, Math.sign(turn) * T.spinLimit, 8, TICK);
+      this.body.setAngvel({ x: spin.x, y: turn, z: spin.z }, true);
     }
     this.vehicle.updateVehicle(TICK, undefined, groups(VEHICLE, SOLID | VEHICLE), (c) => c.parent()?.handle !== this.body.handle);
+    if (this.slide > 0) this.scrub();
+  }
+
+  /**
+   * Friction of rear tires that are sliding. It pushes against the direction the rubber scrubs over
+   * the road: backward for a locked wheel, mostly forward for a spinning one. That is what lets the
+   * gas pedal carry a drift.
+   */
+  private scrub(): void {
+    WHEELS.forEach((w, i) => {
+      const contact = this.vehicle.wheelContactPoint(i);
+      if (w.front || !contact || !this.vehicle.wheelIsInContact(i)) return;
+      const v = this.body.velocityAtPoint(contact);
+      const along = this.rearSpin - (v.x * this.forward.x + v.z * this.forward.z);
+      const across = -(v.x * this.left.x + v.z * this.left.z);
+      const load = this.vehicle.wheelSuspensionForce(i) ?? 0;
+      const push = (TUNING.slideGrip * this.slide * load * TICK) / Math.max(1, Math.hypot(along, across));
+      this.push.set(0, 0, 0).addScaledVector(this.forward, along * push).addScaledVector(this.left, across * push);
+      this.body.applyImpulseAtPoint(this.push, contact, true);
+    });
   }
 
   /** Copies the result of world.step(). */
@@ -163,10 +232,35 @@ export class Car {
     this.forward.set(0, 0, 1).applyQuaternion(this.rotation);
     this.left.set(1, 0, 0).applyQuaternion(this.rotation);
     this.speed = this.velocity.dot(this.forward);
+    const flat = Math.hypot(this.velocity.x, this.velocity.z);
+    const bend = this.velocity.x * this.lastVelocity.z - this.velocity.z * this.lastVelocity.x;
+    this.pathTurn = MathUtils.damp(this.pathTurn, flat > 2 ? bend / (flat * flat * TICK) : 0, 10, TICK);
     const change = this.lastVelocity.sub(this.velocity).multiplyScalar(-1 / TICK);
     this.sideForce = MathUtils.damp(this.sideForce, MathUtils.clamp(change.dot(this.left), -25, 25), 9, TICK);
     this.pushForce = MathUtils.damp(this.pushForce, MathUtils.clamp(change.dot(this.forward), -25, 25), 9, TICK);
     this.lastVelocity.copy(this.velocity);
+    this.measureSkids();
+  }
+
+  private measureSkids(): void {
+    WHEELS.forEach((w, i) => {
+      this.skid[i] = 0;
+      const contact = this.vehicle.wheelContactPoint(i);
+      if (!contact || !this.vehicle.wheelIsInContact(i)) return;
+      const v = this.body.velocityAtPoint(contact);
+      const along = v.x * this.forward.x + v.z * this.forward.z;
+      const across = v.x * this.left.x + v.z * this.left.z;
+      const angle = w.front ? this.steering : 0;
+      const sideways = Math.abs(across * Math.cos(angle) - along * Math.sin(angle));
+      const slipping = w.front ? 0 : Math.abs(this.rearSpin - along) * this.slide;
+      this.skid[i] = MathUtils.smoothstep(Math.hypot(sideways, slipping), 1.6, 5);
+    });
+  }
+
+  /** Angle between where the car points and where it is going; positive when sliding to its left. */
+  get slipAngle(): number {
+    const across = this.velocity.dot(this.left);
+    return Math.hypot(across, this.speed) < 1.5 ? 0 : Math.atan2(across, Math.abs(this.speed));
   }
 
   get heading(): number {
