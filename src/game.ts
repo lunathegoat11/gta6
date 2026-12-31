@@ -266,6 +266,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     people.tidy(camera);
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
+    garage.sweep();
     middle.set(0, -0.1, 0).applyQuaternion(carTurn).add(carAt);
     effects.burn(car.ride, nose.set(0, 0.25, car.halfLength - 0.7).applyQuaternion(carTurn).add(carAt), middle, car.velocity, road, camera.position, dt);
     for (const c of traffic.cars) {
@@ -326,7 +327,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   await renderer.compileAsync(scene, camera);

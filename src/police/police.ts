@@ -56,7 +56,7 @@ export class Police {
     while (this.cars.length < wanted) {
       const next = this.nearestFree(at);
       if (!next) break;
-      next.refit(new Ride('sedan', POLICE_BLUE, null, 0));
+      if (next.ride.color !== POLICE_BLUE) next.refit(new Ride('sedan', POLICE_BLUE, 'stranger', next.ride.face));
       this.cars.push(next);
     }
     for (const car of this.cars) car.pursue(at, 9 + this.stars * 3);
@@ -67,7 +67,8 @@ export class Police {
     let bestDistance = FARTHEST;
     for (const car of this.traffic.cars) {
       if (car.state !== 'driving' || car.ride.burning || this.cars.includes(car)) continue;
-      const d = car.position.distanceTo(at);
+      // One that is a police car already comes first, so fewer civilians change into one.
+      const d = car.position.distanceTo(at) * (car.ride.color === POLICE_BLUE ? 0.5 : 1);
       if (d < NEAREST || d > bestDistance) continue;
       bestDistance = d;
       best = car;

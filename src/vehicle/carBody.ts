@@ -98,6 +98,12 @@ export class CarBody {
     }
   }
 
+  /** Frees the shapes this car had to itself. The shared ones stay. */
+  dispose(): void {
+    this.root.removeFromParent();
+    if (this.dents) for (const m of [this.paint, this.trim, this.glass]) m?.geometry.dispose();
+  }
+
   /** Pushes the bodywork in. point and direction are in the car's frame, with the origin on the road. */
   crumple(point: Vector3, direction: Vector3, strength: number, spread: number): void {
     if (!this.dents) {
@@ -150,6 +156,7 @@ export class Garage {
   readonly group = new Group();
   private finish: Finish;
   private bodies = new Map<Ride, CarBody>();
+  private used = new Set<Ride>();
 
   constructor(env: Texture | null) {
     this.finish = new Finish(env);
@@ -158,7 +165,25 @@ export class Garage {
   bodyOf(ride: Ride): CarBody {
     let body = this.bodies.get(ride);
     if (!body) this.bodies.set(ride, (body = new CarBody(ride, this.finish)));
-    this.group.add(body.root);
+    if (body.root.parent !== this.group) this.group.add(body.root);
+    this.used.add(ride);
     return body;
+  }
+
+  /**
+   * Once per drawn frame, after every car has asked for its body: takes away those nobody asked for. A car
+   * that became another ride would otherwise leave its old shell in the street for others to drive through.
+   */
+  sweep(): void {
+    for (const [ride, body] of this.bodies) {
+      if (this.used.has(ride)) continue;
+      body.dispose();
+      this.bodies.delete(ride);
+    }
+    this.used.clear();
+  }
+
+  get size(): number {
+    return this.bodies.size;
   }
 }
