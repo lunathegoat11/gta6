@@ -21,7 +21,8 @@ export function addHud(root: HTMLElement) {
   const speed = add('speed');
   const prompt = add('prompt');
   const body = add('body');
-  body.innerHTML = 'You<div class="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
+  body.innerHTML = 'You<div class="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="vest"><i></i></div>';
+  const vest = body.querySelector<HTMLElement>('.vest')!;
   const warning = add('warning');
   const wanted = add('wanted');
   wanted.hidden = true;
@@ -86,10 +87,13 @@ export function addHud(root: HTMLElement) {
       if (prompt.hidden !== !shown) prompt.hidden = !shown;
     },
     /** Both from 0 to 1. The player's own bar only shows when it isn't full. */
-    setHealth(car: number, player: number): void {
+    setHealth(car: number, player: number, armor: number): void {
+      vest.hidden = armor <= 0;
+      if (armor > 0) (vest.firstElementChild as HTMLElement).style.transform = `scaleX(${armor.toFixed(2)})`;
       setCarMeter(car);
       setBodyMeter(player);
-      if (body.hidden !== player >= 1) body.hidden = player >= 1;
+      const well = player >= 1 && armor <= 0;
+      if (body.hidden !== well) body.hidden = well;
     },
     /** A line that can't be missed; an empty string hides it. */
     setWarning(text: string): void {

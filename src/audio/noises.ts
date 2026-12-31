@@ -133,6 +133,61 @@ export function rotorNoise(rate: number): Stereo {
   return [out[0].map((v) => v * 0.7), out[1].map((v) => v * 0.7)];
 }
 
+export const TEMPO = 124;
+/** Eight bars of house music, to be played in a loop: drums, a bass line, chords and a little tune. */
+export function clubLoop(rate: number): Stereo {
+  const rnd = new Random(5);
+  const beat = 60 / TEMPO;
+  const out = make(beat * 32, rate);
+  const total = out[0].length;
+  const note = (n: number) => 440 * 2 ** ((n - 69) / 12);
+  /** Adds a sound that starts at a time and wraps around the end, so the loop has no seam. */
+  const add = (at: number, length: number, level: number, pan: number, voice: (t: number) => number) => {
+    const from = Math.round(at * rate);
+    const [l, r] = [level * Math.min(1, 1 - pan), level * Math.min(1, 1 + pan)];
+    for (let i = 0; i < length * rate; i++) {
+      const y = voice(i / rate);
+      const k = (from + i) % total;
+      out[0][k]! += y * l;
+      out[1][k]! += y * r;
+    }
+  };
+  const saw = (f: number, t: number) => 2 * ((f * t) % 1) - 1;
+  const roots = [45, 45, 41, 43, 45, 45, 48, 43];
+  const chords = [[57, 60, 64, 67], [57, 60, 64, 69], [53, 57, 60, 64], [55, 59, 62, 65], [57, 60, 64, 67], [57, 60, 64, 71], [52, 55, 60, 64], [55, 59, 62, 67]];
+  for (let b = 0; b < 32; b++) {
+    const at = b * beat;
+    const bar = Math.floor(b / 4);
+    let turn = 0;
+    add(at, 0.34, 0.95, 0, (t) => { turn += (TAU * (46 + 130 * Math.exp(-t * 34))) / rate; return Math.sin(turn) * Math.exp(-t / 0.13) + (t < 0.003 ? rnd.range(-0.5, 0.5) : 0); });
+    if (b % 2 === 1) add(at, 0.2, 0.34, 0.08, (t) => rnd.range(-1, 1) * (Math.exp(-t / 0.05) + (t < 0.03 ? 0.6 * Math.sin(t * 700) : 0)));
+    for (const [off, long] of [[0.5, 0.075], [0.25, 0.018], [0.75, 0.02]] as const) {
+      let was = 0;
+      add(at + off * beat, long * 5, off === 0.5 ? 0.17 : 0.07, off === 0.25 ? -0.4 : 0.3, (t) => { const n = rnd.range(-1, 1); const y = n - was; was = n; return y * Math.exp(-t / long); });
+    }
+    // The bass answers the kick, never on top of it.
+    for (const [off, up] of [[0.5, 0], [0.75, b % 4 === 3 ? 12 : 0], ...(b % 4 === 2 ? [[0.25, 7]] : [])] as [number, number][]) {
+      const f = note(roots[bar]! + up - 12);
+      const low = new Low();
+      add(at + off * beat, beat * 0.3, 0.5, 0, (t) => low.step(saw(f, t) + saw(f * 1.004, t) * 0.6, 160 + 900 * Math.exp(-t * 16), rate) * Math.min(1, t / 0.004) * Math.exp(-t / 0.16));
+    }
+    if (b % 4 === 0) for (const off of [0, 0.75, 1.5, 2.75]) {
+      const low = [new Low(), new Low()];
+      [-0.35, 0.35].forEach((pan, side) => add(at + off * beat, 0.5, 0.12, pan, (t) => {
+        let y = 0;
+        for (const n of chords[bar]!) y += saw(note(n) * (side ? 1.003 : 0.998), t);
+        return low[side]!.step(y, 500 + 3400 * Math.exp(-t * 8), rate) * Math.min(1, t / 0.005) * Math.exp(-t / 0.15);
+      }));
+    }
+    if (bar >= 4) for (const off of [0, 0.5]) {
+      const n = chords[bar]![(b * 2 + off * 2 + (b % 3)) % 4]! + 12;
+      for (const [late, level] of [[0, 0.09], [0.75, 0.045], [1.5, 0.022]] as const) add(at + (off + late) * beat, 0.35, level, late ? (late > 1 ? 0.6 : -0.6) : 0, (t) => (Math.sin(TAU * note(n) * t) + 0.3 * Math.sin(TAU * note(n) * 2 * t)) * Math.min(1, t / 0.004) * Math.exp(-t / 0.11));
+    }
+  }
+  for (const c of out) for (let i = 0; i < c.length; i++) c[i] = Math.tanh(c[i]! * 1.05) * 0.8;
+  return out;
+}
+
 /** How hard a crash is. */
 export type Weight = 0 | 1 | 2 | 3;
 /** From which change of speed on, metres per second: a tap, a bump, a smash, a wreck. */

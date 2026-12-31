@@ -11,6 +11,7 @@ import { LYING } from './tumble';
 import { clothes } from './wounds';
 
 const UP = new Vector3(0, 1, 0);
+const FORWARD = new Vector3(0, 0, 1);
 
 /** Models of the guns, filled in once they are loaded. */
 export const armory = new Map<Player['gun'], Object3D>();
@@ -32,7 +33,10 @@ const runClip = clip('run');
 const WALK_PACE = (walkClip.distance / walkClip.duration) * SCALE;
 const RUN_PACE = (runClip.distance / runClip.duration) * SCALE;
 
-type Base = Extract<ClipName, 'idle' | 'look' | 'guard' | 'walk' | 'run' | 'jump' | 'fall'>;
+type Base = Extract<ClipName, 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop' | 'walk' | 'run' | 'jump' | 'fall'>;
+
+type Still = 'idle' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop';
+const STILLS: Still[] = ['idle', 'look', 'guard', 'dance', 'house', 'hiphop'];
 
 /** A person: a clothed body on the shared skeleton, moved by blended Mixamo clips. It faces +z. */
 export class Figure {
@@ -53,7 +57,7 @@ export class Figure {
   private lean = 0;
   private heading: number | null = null;
   private drawnY: number | null = null;
-  private calm: Record<'idle' | 'look' | 'guard', number> = { idle: 1, look: 0, guard: 0 };
+  private calm: Record<Still, number> = { idle: 1, look: 0, guard: 0, dance: 0, house: 0, hiphop: 0 };
   private upright = new Quaternion();
   private lying = new Quaternion();
   private middle = new Vector3();
@@ -79,10 +83,10 @@ export class Figure {
       a.paused = held; // held clips are put at a moment by hand
       return a;
     };
-    for (const name of ['idle', 'look', 'guard', 'walk', 'run', 'jump', 'fall'] as const) {
+    for (const name of [...STILLS, 'walk', 'run', 'jump', 'fall'] as const) {
       this.base[name] = action(clip(name).whole, name === 'walk' || name === 'run' || name === 'jump');
     }
-    for (const name of ['idle', 'look', 'guard'] as const) this.base[name].time = Math.random() * clip(name).duration;
+    for (const name of STILLS) this.base[name].time = Math.random() * clip(name).duration;
     const both = (name: 'punch' | 'hit') => ({ upper: action(clip(name).upper, true), legs: action(clip(name).legs, true), share: 0 });
     this.over = { punch: both('punch'), hit: both('hit') };
     // City shadows are drawn once and never again, so people get a cheap disc instead.
@@ -115,18 +119,16 @@ export class Figure {
     this.base.walk.time = this.stride * walkClip.duration;
     this.base.run.time = ((this.stride + RUN_LANDS - WALK_LANDS + 1) % 1) * runClip.duration;
 
-    for (const name of ['idle', 'look', 'guard'] as const) {
+    for (const name of STILLS) {
       const wanted = name === (player.stance === 'easy' ? 'idle' : player.stance) ? 1 : 0;
       this.calm[name] = MathUtils.damp(this.calm[name], wanted, 7, dt);
     }
-    const still = this.calm.idle + this.calm.look + this.calm.guard;
+    const still = STILLS.reduce((sum, name) => sum + this.calm[name], 0);
     const down = 1 - this.air;
     const settling = down * this.landed * (1 - 0.75 * moving);
     const walk = down - settling;
     this.weigh({
-      idle: (walk * (1 - moving) * this.calm.idle) / still,
-      look: (walk * (1 - moving) * this.calm.look) / still,
-      guard: (walk * (1 - moving) * this.calm.guard) / still,
+      ...Object.fromEntries(STILLS.map((name) => [name, (walk * (1 - moving) * this.calm[name]) / still])),
       walk: walk * moving * (1 - running),
       run: walk * moving * running,
       jump: settling + this.air * (this.jumped ? 1 : 0),
@@ -141,6 +143,7 @@ export class Figure {
     this.lay('hit', flinch < 0.42 ? 1 : 0, 0.1 + Math.min(flinch, 0.8), moving, dt);
     this.mixer.update(dt);
     this.reachOut(player.reaching);
+    this.handsUp(player.yielding);
     if (player.armed) holdUp(this.bones, player.gun, player.tilt, MathUtils.smoothstep(player.aiming, 0, 1));
     if (player.armed) this.draw(player.gun);
     else for (const model of this.guns.values()) model.visible = false;
@@ -242,6 +245,26 @@ export class Figure {
     own.rotation.x = Math.PI / 2;
     this.bones[BONES.indexOf('RightHand')]!.add(own);
     this.guns.set(gun, own);
+  }
+
+  /** Other clothes on the same body. */
+  dress(look: Look): void {
+    this.model.geometry = outfit(look);
+  }
+
+  /** Starts a dance at a moment, so that people who dance together do so in step. */
+  cue(seconds: number): void {
+    for (const name of ['dance', 'house', 'hiphop'] as const) this.base[name].time = seconds % clip(name).duration;
+  }
+
+  private handsUp(share: number): void {
+    if (share <= 0.01) return;
+    for (const [side, sign] of [['Left', 1], ['Right', -1]] as const) {
+      this.reach.setFromAxisAngle(FORWARD, sign * 0.95);
+      this.bones[BONES.indexOf(`${side}Arm`)]!.quaternion.slerp(this.reach, share);
+      this.reach.setFromAxisAngle(FORWARD, sign * 0.75);
+      this.bones[BONES.indexOf(`${side}ForeArm`)]!.quaternion.slerp(this.reach, share);
+    }
   }
 
   /** Both hands out, for a car door or someone's arms. */

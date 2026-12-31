@@ -11,6 +11,12 @@ npm run dev
 Then open the address it prints. `npm run build` makes the production version in `dist/`, and
 `npm test` runs the physics and traffic tests.
 
+## The block
+
+Four places have open doors and a dot on the radar: Hollow Point Guns (green), Threadbare for clothes (blue), the Corner
+Store for food (yellow) and the club, Afterimage (pink). Point a gun at anyone within a few steps, or at whoever is
+behind a counter, and they hand over their money.
+
 ## Controls
 
 | Key | On foot | Driving |

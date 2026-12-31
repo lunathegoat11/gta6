@@ -1,6 +1,6 @@
 import { MathUtils, Vector3, type Camera } from 'three';
 import { Random } from '../world/random';
-import { WEIGHTS, crashNoise, explosionNoise, rotorNoise, type Stereo, type Weight } from './noises';
+import { WEIGHTS, TEMPO, clubLoop, crashNoise, explosionNoise, rotorNoise, type Stereo, type Weight } from './noises';
 
 /** A sound that goes on and moves about: how loud it is follows from how far away it is. */
 interface Voice { gain: GainNode; pan: StereoPannerNode; pitch: AudioParam[]; filter: BiquadFilterNode }
@@ -13,6 +13,7 @@ export class Sound {
   private noise: AudioBuffer;
   private sirens: Voice[] = [];
   private rotors: { gain: GainNode; pan: StereoPannerNode; air: BiquadFilterNode }[];
+  private music: { gain: GainNode; pan: StereoPannerNode; wall: BiquadFilterNode; since: number };
   private engine: Voice;
   private tires: Voice;
   private muted = false;
@@ -64,6 +65,20 @@ export class Sound {
       return { gain, pan, air };
     });
 
+    {
+      const source = ctx.createBufferSource();
+      source.buffer = keep(clubLoop(ctx.sampleRate));
+      source.loop = true;
+      const wall = ctx.createBiquadFilter();
+      wall.frequency.value = 200;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const pan = ctx.createStereoPanner();
+      source.connect(wall).connect(gain).connect(pan).connect(master);
+      source.start();
+      this.music = { gain, pan, wall, since: ctx.currentTime };
+    }
+
     // The city never goes quiet: a low rumble with a little air in it.
     for (const [cut, level] of [[110, 0.16], [900, 0.012]] as const) {
       const n = this.hiss();
@@ -110,6 +125,21 @@ export class Sound {
     if (noisy) this.hiss().connect(filter);
     filter.connect(gain).connect(pan).connect(this.master);
     return { gain, pan, pitch, filter };
+  }
+
+  /** Which beat of the club's music is playing, counted from the start. */
+  get beat(): number {
+    return ((this.ctx.currentTime - this.music.since) * TEMPO) / 60;
+  }
+
+  /** The club's music: full inside, only the bass through the walls. door is where it gets out; inside is 0 to 1. */
+  club(door: Vector3, inside: number, camera: Camera): void {
+    const now = this.ctx.currentTime;
+    const { loud, side, far } = this.place(door, camera, 9);
+    const { gain, pan, wall } = this.music;
+    gain.gain.setTargetAtTime(MathUtils.lerp(far < 70 ? 0.42 * loud : 0, 0.62, inside), now, 0.12);
+    pan.pan.setTargetAtTime(side * (1 - inside) * 0.8, now, 0.12);
+    wall.frequency.setTargetAtTime(MathUtils.lerp(150 + 500 * loud, 17000, inside ** 2), now, 0.12);
   }
 
   toggle(): boolean {

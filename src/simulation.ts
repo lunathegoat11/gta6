@@ -36,6 +36,9 @@ const EARSHOT = 55; // metres from which someone hears a gun and calls it in
 const STILL: Command = { x: 0, z: 0, run: false };
 const PRECINCT = new Vector3(-61, 0.2, 25); // where the player walks free after an arrest
 
+/** A place with someone behind the counter, and whoever else belongs there. */
+export interface Shop { plan: ShopPlan; clerk: Person; guests: Person[]; /** Seconds until there is money in the till again. */ emptied: number }
+
 export interface Plan { props: PropPlan[]; parked: ParkedPlan[]; shops: ShopPlan[] }
 
 interface Theft { target: TrafficCar; time: number; from: Vector3; door: Vector3; side: number; occupied: boolean }
@@ -68,7 +71,13 @@ export class Simulation {
   clicked = false;
   /** Someone is in the sights. */
   onTarget = false;
-  readonly shops: { plan: ShopPlan; clerk: Person }[];
+  readonly shops: Shop[];
+  /** Money taken at gunpoint this tick. */
+  loot = 0;
+  private robbing: { who: Person; for: number } | null = null;
+  /** Seconds for which nobody knows the player's face: they just changed clothes. */
+  unknown = 0;
+  private rooms: ShopPlan[];
   private raised = 0;
   private pull = 0;
   private sinceShot = 60;
@@ -100,12 +109,14 @@ export class Simulation {
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
     this.people = new People(world, this.traffic);
     this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
+    this.rooms = plan.shops;
     this.shops = plan.shops.map((shop, i) => {
       const clerk = new Person(world);
       clerk.appear(CLERK_FACE + i, new Vector3(shop.clerk.x, 0.2, shop.clerk.z));
-      return { plan: shop, clerk };
+      const guests = shop.guests.map(() => new Person(world));
+      return { plan: shop, clerk, guests, emptied: 0 };
     });
-    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.map((s) => s.clerk)];
+    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests])];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911));
   }
@@ -235,6 +246,8 @@ export class Simulation {
     const { player, car, props, traffic, people, world } = this;
     this.blasts.length = 0;
     this.spills.length = this.gore.length = 0;
+    this.loot = 0;
+    this.unknown = Math.max(0, this.unknown - TICK);
     this.reputation.tick();
     this.struckBy = null;
     if (this.police.busted > 0) player.tick(STILL);
@@ -249,7 +262,7 @@ export class Simulation {
     for (const { active, body } of [...this.everyone, ...this.police.officers]) if (active && body.posture === 'up') traffic.walkers.push(body);
     traffic.tick(this.driving);
     this.meet();
-    const street = { world, cars: this.cars, player, onFoot: !this.driving };
+    const street: Street = { world, cars: this.cars, player, onFoot: !this.driving, rooms: this.rooms };
     people.tick(street);
     this.crowd.tick(street);
     this.keepShops(street);
@@ -317,6 +330,7 @@ export class Simulation {
     const start = trigger.from.clone().addScaledVector(trigger.way, Math.max(0, chest.clone().sub(trigger.from).dot(trigger.way)));
     const sight = fly(world, start, trigger.way, spec.range, bodies);
     this.onTarget = sight.body !== null && sight.body.posture !== 'out';
+    this.holdUp(sight.body, sight.far);
     if (!trigger.held && this.pull <= 0) return;
     const went = arsenal.fire(this.pull > 0);
     if (went) this.pull = 0;
@@ -392,8 +406,30 @@ export class Simulation {
     this.sinceShot = 0;
   }
 
+  /** A gun pointed at someone close by is a robbery. After a moment they hand over what they have. */
+  private holdUp(body: Player | null, far: number): void {
+    const who = far < 7.5 ? this.everyone.find((p) => p.active && p.body === body && body?.posture === 'up') : undefined;
+    if (!who || who.state === 'fight') {
+      this.robbing = null;
+      return;
+    }
+    who.threatened(this.player);
+    if (this.robbing?.who !== who) this.robbing = { who, for: 0 };
+    this.robbing.for += TICK;
+    const shop = this.shops.find((s) => s.clerk === who);
+    if (who.robbed || (shop && shop.emptied > 0) || this.robbing.for < (shop ? 2.6 : 1.4)) return;
+    who.robbed = true;
+    const [least, most] = shop?.plan.till ?? [15, 140];
+    this.loot = Math.round(this.luck.range(least, most));
+    this.arsenal.cash += this.loot;
+    this.reputation.did('robbery');
+    if (shop) shop.emptied = 180;
+    // There is a button under every counter. On the street someone has to see it.
+    if (shop || this.everyone.some((p) => p !== who && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(who.body.feet) < WITNESS && clearLine(this.world, p.body.feet, who.body.feet))) this.police.report('robbery', this.player.feet);
+  }
+
   /** The shop whose counter the player stands at, if someone is there to serve them. */
-  shopInReach(): { plan: ShopPlan; clerk: Person } | null {
+  shopInReach(): Shop | null {
     const { player } = this;
     if (this.driving || player.posture !== 'up') return null;
     return this.shops.find(({ plan, clerk }) =>
@@ -404,12 +440,16 @@ export class Simulation {
 
   private keepShops(street: Street): void {
     const { player } = this;
-    for (const { plan, clerk } of this.shops) {
+    const at = this.driving ? this.car.position : player.feet;
+    for (const shop of this.shops) {
+      const { plan, clerk } = shop;
+      shop.emptied = Math.max(0, shop.emptied - TICK);
       const post = plan.clerk;
       const far = Math.hypot(clerk.body.feet.x - post.x, clerk.body.feet.z - post.z);
-      const away = Math.hypot(player.feet.x - plan.x, player.feet.z - plan.z);
+      const away = Math.hypot(at.x - plan.x, at.z - plan.z);
+      this.keepGuests(shop, away, street);
       // Whatever happened, by the time the player comes back someone minds the shop again.
-      if (!clerk.active || (away > 45 && (far > 3 || clerk.body.posture === 'out'))) {
+      if (!clerk.active || (away > 45 && (far > 0.6 || clerk.body.posture === 'out'))) {
         if (away > 45) clerk.appear(clerk.face, new Vector3(post.x, 0.2, post.z));
         continue;
       }
@@ -417,8 +457,41 @@ export class Simulation {
         if (far > 0.35) {
           command.x = (post.x - body.feet.x) / Math.max(far, 1);
           command.z = (post.z - body.feet.z) / Math.max(far, 1);
-        } else body.turnTo(away < 7 && !this.driving ? Math.atan2(player.feet.x - body.feet.x, player.feet.z - body.feet.z) : 0);
+        } else body.turnTo(away < 7 && !this.driving ? Math.atan2(player.feet.x - body.feet.x, player.feet.z - body.feet.z) : Math.atan2(plan.customer.x - post.x, plan.customer.z - post.z));
       });
+    }
+  }
+
+  /** People who are only there while the player is near enough to see or hear them. */
+  private keepGuests({ plan, guests }: Shop, away: number, street: Street): void {
+    guests.forEach((p, i) => {
+      const spot = plan.guests[i]!;
+      if (!p.active) {
+        if (away > 42 || away < 24) return;
+        p.pastime = spot.does === 'guard' ? 'easy' : spot.does;
+        p.appear(spot.face, new Vector3(spot.x, 0.2 + spot.y, spot.z));
+        p.body.heading = spot.heading;
+        return;
+      }
+      if (away > 50) return p.vanish();
+      p.live(street, ({ body, command }) => {
+        const [x, z] = [spot.x - body.feet.x, spot.z - body.feet.z];
+        const far = Math.hypot(x, z);
+        if (far > 0.45) {
+          command.x = (x / Math.max(far, 1)) * 0.7;
+          command.z = (z / Math.max(far, 1)) * 0.7;
+        } else body.turnTo(spot.heading);
+      });
+    });
+  }
+
+  /** Fists fly in the club: the bouncer sees to it. */
+  private bounce(): void {
+    const { player } = this;
+    for (const { plan, guests } of this.shops) {
+      const { inside } = plan;
+      if (guests.length === 0 || Math.abs(player.feet.x - plan.x) > inside.half || player.feet.z < inside.back || player.feet.z > inside.front + 3) continue;
+      guests[plan.guests.findIndex((g) => g.does === 'guard')]?.defend(player);
     }
   }
 
@@ -483,10 +556,11 @@ export class Simulation {
         this.land(player, hit);
         const alive = target.body.health > 0;
         target.punched(player, FIST);
+        this.bounce();
         this.reputation.did(alive && target.body.health <= 0 ? 'killing' : 'assault');
         if (target.body.health < 0.7) target.body.wound(hit.feet.clone().add(new Vector3(Math.sin(hit.heading), 16.3, Math.cos(hit.heading)).multiplyScalar(0.1)), 0.06);
         this.alarm('brawl', hit.feet.clone());
-        const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS);
+        const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS && clearLine(this.world, p.body.feet, hit.feet));
         if (seen && this.sinceAssault > 12) {
           this.sinceAssault = 0;
           this.police.report('assault', player.feet);
@@ -561,6 +635,7 @@ export class Simulation {
   /** The more stars, the more people nearby know the face, and tell the police where it went. */
   private recognised(stars: number): void {
     const at = this.driving ? this.car.position : this.player.feet;
+    if (this.unknown > 0) return;
     const range = [0, 7, 13, 20, 28, 36][stars]! * (this.driving ? 0.6 : 1);
     let told = false;
     for (const p of this.everyone) {

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {
+import { MathUtils, PointLight,
   ACESFilmicToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
@@ -15,11 +15,15 @@ import { Gunfire } from './effects/gunfire';
 import { HelicopterView } from './effects/helicopterView';
 import { LightBars } from './effects/lightBars';
 import { Sound } from './audio/sound';
+import { TEMPO } from './audio/noises';
 import { Radar } from './ui/radar';
 import { Figure, armory } from './player/figure';
 import { GunWheel } from './ui/gunWheel';
 import { photograph, single } from './ui/pictures';
+import { counterOf } from './ui/counters';
 import { ShopMenu } from './ui/shopMenu';
+import { Wardrobe } from './player/wardrobe';
+import { ClubLights } from './world/clubLights';
 import { GUNS, SPECS } from './weapons/arsenal';
 import { PLAYER_LOOK, SPECIAL, officerLook, strangerLook } from './people/looks';
 import type { Command, Player, Trigger } from './player/player';
@@ -89,6 +93,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
+  const club = sim.shops.find((s) => s.plan.kind === 'club')!.plan;
+  const clubLights = new ClubLights(club, 3.36);
+  /** One lamp serves all the rooms: it is always in the one nearest to the camera. */
+  const roomLamp = new PointLight(0xffe0b4, 0, 12, 1.3);
+  const DAYLIGHT = { guns: new Color(0xffe0b4), clothes: new Color(0xfff0dc), market: new Color(0xe6f4ff) };
+  scene.add(clubLights.group, roomLamp);
   const blood = new Blood();
   const gunfire = new Gunfire();
   const lightBars = new LightBars(traffic.patrols);
@@ -123,7 +133,19 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const hud = addHud(root);
   const radar = new Radar(root);
   const wheel = new GunWheel(root, arsenal, pictures);
-  const shop = new ShopMenu(root, arsenal, pictures, (result) => (result === 'gun' || result === 'ammo' ? sound.till() : sound.click()));
+  const shop = new ShopMenu(root, () => arsenal.cash);
+  const wardrobe = new Wardrobe();
+  /** How drunk the player is, 0 to 1. */
+  let drunk = 0;
+  const customer = {
+    arsenal, player, wardrobe, pictures,
+    dressed: () => {
+      figure.dress(wardrobe.look);
+      sim.unknown = 90;
+    },
+    drank: (booze: number) => { drunk = MathUtils.clamp(drunk + booze, 0, 1); },
+    paid: (did: boolean) => (did ? sound.till() : sound.click()),
+  };
   for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
 
@@ -159,6 +181,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     return far > 150 || inView.z > 1 || Math.abs(inView.x) > 1.15;
   };
   let unspent = 0;
+  let blurred = '';
   const ground = new Vector3();
   const spot = new Vector3();
   const behind = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
@@ -181,6 +204,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     blood.drip(ground, 1.6 - who.health);
   };
   let dying = 0;
+  /** How far into the club the listener is. */
+  let inside = 0;
   let sinceShadows = 0;
 
   const groundBelow = (at: Vector3, lift: number): number => {
@@ -272,7 +297,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       if (counter) {
         if (sim.police.stars > 0) hud.flash('“Not with the police after you.”');
         else {
-          shop.show(arsenal.owned.length ? 'Back again. What do you need?' : 'Have a look around. Everything works.');
+          shop.show(counterOf(counter.plan.kind, customer));
           document.exitPointerLock();
         }
       } else if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
@@ -310,7 +335,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
     const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
     const talk = mission.phase === 'meet' && mission.wait && !driving ? 'E  Talk to Dana' : '';
-    hud.setPrompt(flying || shop.open ? '' : counter ? 'E  Buy guns' : talk || door || (stuck ? 'R  Flip the car back' : ''));
+    hud.setPrompt(flying || shop.open ? '' : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || door || (stuck ? 'R  Flip the car back' : ''));
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     follow.steady = follow.close > 0.5 ? 0.55 : 1;
     if (!flying && !driving && !wheel.open && !shop.open) follow.turn(input);
@@ -326,6 +351,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       sim.tick(command, pedals, trigger);
       trigger.fresh = false;
       if (sim.clicked) sound.click();
+      if (sim.loot > 0) {
+        sound.till();
+        hud.flash(`You took $${sim.loot}`);
+      }
       mission.tick({
         playerX: player.feet.x, playerZ: player.feet.z, inCar: sim.driving, carX: car.position.x, carZ: car.position.z,
         carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
@@ -421,6 +450,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
       const h = sim.police.helicopters[i]!;
       if (h.state === 'falling' || h.state === 'wreck') effects.burn(h.ride, h.position, h.position, h.velocity, h.state === 'wreck' ? h.position.y - 1 : 0, camera.position, dt);
     });
+    {
+      let nearest = sim.shops[0]!.plan;
+      for (const { plan } of sim.shops) if (Math.hypot(plan.x - camera.position.x, plan.z - camera.position.z) < Math.hypot(nearest.x - camera.position.x, nearest.z - camera.position.z)) nearest = plan;
+      const { back, front, half } = club.inside;
+      const { x, z } = camera.position;
+      // Inside, or somewhere in the doorway.
+      const within = Math.abs(x - club.x) < half && camera.position.y < 3.6 ? MathUtils.clamp((front + 2.5 - z) / 3.5, 0, 1) * Number(z > back) : 0;
+      inside = MathUtils.damp(inside, within, 6, dt);
+      const beat = sound.beat;
+      clubLights.update(beat, Math.hypot(x - club.x, z - club.z) < 40, dt);
+      sound.club(ground.set(club.door.x, 1.6, club.door.z), inside, camera);
+      const dark = nearest.kind === 'club';
+      roomLamp.position.set(nearest.x, 2.75, nearest.z + (dark ? -0.6 : 0.4));
+      roomLamp.intensity = dark ? 46 : 38;
+      roomLamp.distance = dark ? 15 : 12;
+      roomLamp.color.copy(nearest.kind === 'club' ? clubLights.color : DAYLIGHT[nearest.kind]);
+    }
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
     garage.sweep();
@@ -449,6 +495,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         looks.set(look, (f = new Figure(look)));
         scene.add(f.root, f.shadow);
       }
+      if (!f.root.visible && who.body.stance === 'hiphop') f.cue((sound.beat * 60) / TEMPO); // the stage crew keeps in step
       f.visible = true;
       drawPerson(f, who.body, blend, dt);
       // Nobody stands in front of the lens. Between the camera and the player they can't be shot either.
@@ -461,7 +508,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     hud.setPocket(arsenal.cash, player.armed ? arsenal.rounds : null, arsenal.reloading > 0);
     const spread = arsenal.held ? (SPECS[arsenal.held].stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12) : 0;
     hud.setCrosshair(player.armed && !flying && !shop.open && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
-    hud.setHealth(car.health, player.health);
+    hud.setHealth(car.health, player.health, player.armor);
     hud.setWasted(dead, sim.reputation.name, sim.reputation.kills, player.posture === 'out' && player.outFor > 3.7);
     hud.setStanding(sim.reputation.name, sim.reputation.level === IRREDEEMABLE);
     trail(player);
@@ -487,6 +534,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
       figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt, trigger.aim) > 0.7;
       fov -= 16 * follow.close;
     }
+    if (drunk > 0) {
+      drunk = Math.max(0, drunk - dt / 55);
+      const t = performance.now() / 1000;
+      camera.rotateZ(Math.sin(t * 0.9) * 0.09 * drunk);
+      camera.rotateY(Math.sin(t * 0.63 + 1) * 0.06 * drunk);
+      fov += Math.sin(t * 0.71) * 9 * drunk;
+    }
+    const blur = drunk > 0.05 ? `${(drunk * 3.2).toFixed(1)}px` : '';
+    if (blur !== blurred) renderer.domElement.style.setProperty('--drunk', (blurred = blur) || '0px');
+    renderer.domElement.classList.toggle('drunk', blur !== '');
     if (!flying) {
       feel.apply(camera, dt);
       fov += feel.kick;
@@ -495,7 +552,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: '#6ddc7f' })), ...(mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [])];
+    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: { guns: '#6ddc7f', clothes: '#59c7ff', market: '#ffe27a', club: '#ff4fd8' }[plan.kind] })), ...(mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [])];
     camera.getWorldDirection(middle);
     radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.police, marks, dt);
     bodies.length = 0;
@@ -512,9 +569,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   // Everyone who may turn up is made and shown once, just in front of the camera. Done during play, each first
   // appearance would cost a stutter.
   const warm: Figure[] = [];
+  const guestFace = new Map<object, number>(sim.shops.flatMap(({ plan, guests }) => guests.map((g, i) => [g, plan.guests[i]!.face] as const)));
   camera.getWorldDirection(middle);
   for (const { who, looks, lookOf } of others) {
-    const faces = lookOf === officerLook ? [0, SPECIAL].map((n) => n + sim.police.officers.findIndex((o) => o === who)) : [who.active ? who.face : warm.length];
+    const faces = lookOf === officerLook ? [0, SPECIAL].map((n) => n + sim.police.officers.findIndex((o) => o === who)) : [guestFace.get(who) ?? (who.active ? who.face : warm.length)];
     for (const face of faces) {
       const look = lookOf(face);
       let f = looks.get(look);

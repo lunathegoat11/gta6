@@ -1,28 +1,50 @@
-import { GUNS, SPECS, type Arsenal, type Gun } from '../weapons/arsenal';
+/** One line of a menu. */
+export interface Offer {
+  name: string;
+  note: string;
+  price: number;
+  /** Under the price: buy, ammo, wear. */
+  tag: string;
+  picture?: string;
+  /** A patch of color instead of a picture. */
+  color?: number;
+  bars?: [label: string, share: number][];
+}
 
-/** The counter at the gun shop: a list to pick from, with keys or the mouse. */
+export interface Counter {
+  title: string;
+  greeting: string;
+  offers(): Offer[];
+  /** Buys one. Returns what the seller says. */
+  buy(index: number): string;
+}
+
+/** A shop's counter: a list to pick from, with keys or the mouse. */
 export class ShopMenu {
   open = false;
   private el = document.createElement('section');
   private at = 0;
   private said = '';
+  private counter: Counter | null = null;
 
-  constructor(root: HTMLElement, private arsenal: Arsenal, private pictures: Record<Gun, string>, private onBuy: (result: ReturnType<Arsenal['buy']>) => void) {
+  constructor(root: HTMLElement, private cash: () => number) {
     this.el.className = 'shop';
-    this.el.setAttribute('aria-label', 'Gun shop');
     this.el.hidden = true;
     root.append(this.el);
     this.el.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement).closest<HTMLElement>('[data-gun]');
-      if (row) this.buy(GUNS.indexOf(row.dataset['gun'] as Gun));
+      const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]');
+      if (row) this.buy(Number(row.dataset['row']));
       else if ((e.target as HTMLElement).closest('.shop-close')) this.close();
     });
   }
 
-  show(greeting: string): void {
+  show(counter: Counter): void {
     this.open = true;
+    this.counter = counter;
+    this.at = 0;
     this.el.hidden = false;
-    this.said = greeting;
+    this.el.setAttribute('aria-label', counter.title);
+    this.said = counter.greeting;
     this.draw();
   }
 
@@ -32,39 +54,30 @@ export class ShopMenu {
   }
 
   move(by: number): void {
-    this.at = (this.at + by + GUNS.length) % GUNS.length;
+    const n = this.counter!.offers().length;
+    this.at = (this.at + by + n) % n;
     this.draw();
   }
 
   buy(index = this.at): void {
     this.at = index;
-    const gun = GUNS[index]!;
-    const result = this.arsenal.buy(gun);
-    this.said = {
-      gun: `Good choice. Two magazines are on the house.`,
-      ammo: `There you go. ${SPECS[gun].box.rounds} rounds.`,
-      poor: 'Come back when you have the money.',
-      full: 'You could not carry any more of those.',
-    }[result];
-    this.onBuy(result);
+    this.said = this.counter!.buy(index);
     this.draw();
   }
 
   private draw(): void {
-    const { arsenal } = this;
-    const bar = (label: string, share: number) => `<label>${label}<i><u style="width:${Math.round(Math.min(1, share) * 100)}%"></u></i></label>`;
+    const cash = this.cash();
+    const { title, offers } = this.counter!;
+    const scrolled = this.el.scrollTop;
     this.el.innerHTML = `
-      <header><div><h2>Hollow Point Guns</h2><p>“${this.said}”</p></div><strong>$${arsenal.cash.toLocaleString('en-US')}</strong></header>
-      <ol>${GUNS.map((gun, i) => {
-        const s = SPECS[gun];
-        const has = arsenal.has(gun);
-        const price = has ? s.box.price : s.price;
-        return `<li data-gun="${gun}" class="${i === this.at ? 'lit' : ''} ${price > arsenal.cash ? 'dear' : ''}">
-          <img src="${this.pictures[gun]}" alt="">
-          <div><b>${s.name}</b><small>${has ? `Yours. ${arsenal.ammo(gun)} rounds. A box holds ${s.box.rounds}` : `${s.magazine} rounds${s.auto ? ', fires while you hold' : ''}`}</small>
-            <div class="bars">${bar('Power', (s.harm * s.pellets) / 1.6)}${bar('Speed', 0.09 / s.haste + (s.auto ? 0.1 : 0))}${bar('Reach', s.range / 120)}</div></div>
-          <em>$${price.toLocaleString('en-US')}<small>${has ? 'ammo' : 'buy'}</small></em></li>`;
-      }).join('')}</ol>
+      <header><div><h2>${title}</h2><p>“${this.said}”</p></div><strong>$${cash.toLocaleString('en-US')}</strong></header>
+      <ol>${offers().map((o, i) => `<li data-row="${i}" class="${i === this.at ? 'lit' : ''} ${o.price > cash ? 'dear' : ''} ${o.picture ? '' : 'slim'}">
+          ${o.picture ? `<img src="${o.picture}" alt="">` : `<s style="background:#${(o.color ?? 0x555555).toString(16).padStart(6, '0')}"></s>`}
+          <div><b>${o.name}</b><small>${o.note}</small>
+            ${o.bars ? `<div class="bars">${o.bars.map(([label, share]) => `<label>${label}<i><u style="width:${Math.round(Math.min(1, share) * 100)}%"></u></i></label>`).join('')}</div>` : ''}</div>
+          <em>${o.price ? `$${o.price.toLocaleString('en-US')}` : 'Free'}<small>${o.tag}</small></em></li>`).join('')}</ol>
       <footer><span><kbd>W</kbd> <kbd>S</kbd> choose</span><span><kbd>Enter</kbd> buy</span><button type="button" class="shop-close"><kbd>E</kbd> leave</button></footer>`;
+    this.el.scrollTop = scrolled;
+    this.el.querySelector('.lit')?.scrollIntoView({ block: 'nearest' });
   }
 }

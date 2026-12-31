@@ -7,7 +7,7 @@ const REPORTS = [Infinity, 8, 5, 2.5, 1, 0.25];
 const OFF_BY = [0, 22, 13, 6, 2, 0];
 const FORGET = 3.5; // seconds out of sight before they start to search instead of chase
 
-export type Crime = 'theft' | 'assault' | 'ran over' | 'hit a patrol car' | 'hit an officer' | 'gunfire' | 'shooting' | 'shot an officer' | 'other';
+export type Crime = 'theft' | 'assault' | 'ran over' | 'hit a patrol car' | 'hit an officer' | 'gunfire' | 'robbery' | 'shooting' | 'shot an officer' | 'other';
 /** What each is worth at the least, and the most stars it can lead to. */
 const LAW: Record<Crime, { least: number; most: number }> = {
   theft: { least: 1, most: 2 },
@@ -15,6 +15,7 @@ const LAW: Record<Crime, { least: number; most: number }> = {
   'ran over': { least: 1, most: 4 },
   'hit a patrol car': { least: 2, most: 4 },
   'hit an officer': { least: 3, most: 5 },
+  robbery: { least: 2, most: 3 },
   gunfire: { least: 1, most: 2 },
   shooting: { least: 2, most: 4 },
   'shot an officer': { least: 3, most: 5 },

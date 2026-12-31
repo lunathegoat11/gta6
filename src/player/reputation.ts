@@ -12,7 +12,7 @@ export const STANDINGS = [
 export const IRREDEEMABLE = STANDINGS.length - 1;
 
 /** What each deed weighs. */
-const DEEDS = { theft: 3, assault: 2, shooting: 4, killing: 11, 'killing an officer': 15 } as const;
+const DEEDS = { theft: 3, assault: 2, robbery: 4, shooting: 4, killing: 11, 'killing an officer': 15 } as const;
 export type Deed = keyof typeof DEEDS;
 const FORGIVES = 0.09; // points a second, for those who keep quiet
 

@@ -135,7 +135,8 @@ describe('police', () => {
     const steal = async (watched: boolean) => {
       const scene = await trafficScene({ size: 0 });
       const { sim, player, traffic, pedals, run } = scene;
-      for (const p of sim.crowd.all) p.vanish();
+      for (const p of sim.everyone) p.vanish();
+      sim.shops.length = 0; // nobody behind a counter to look out of the window
       const target = traffic.cars.find((c) => c.home && c.position.z > 25)!;
       player.placeAt(new Vector3(target.position.x, 0.2, target.position.z - 1.7));
       run(0.2);

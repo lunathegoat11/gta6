@@ -15,6 +15,9 @@ export const BUSINESSES = [
   ['Big Quiet Records', '#17181c', '#7fe0d0'],
   // From here on, places of their own that no other shop may use.
   ['Hollow Point Guns', '#15181b', '#ff5a3c'],
+  ['Threadbare', '#e9e4d8', '#17181b'],
+  ['Corner Store', '#0f5c34', '#ffe27a'],
+  ['Afterimage', '#0a0710', '#ff4fd8'],
 ] as const;
 /** How many of them any shop can be called, and which one is the gun shop. */
 export const ANYONE = 10;

@@ -37,7 +37,7 @@ const TURN = 11; // how quickly people turn to where they are going, per second
 const FASTEST_TURN = 9; // and at most, radians per second
 
 /** What someone does with themselves while standing. */
-export type Stance = 'easy' | 'look' | 'guard';
+export type Stance = 'easy' | 'look' | 'guard' | 'dance' | 'house' | 'hiphop';
 
 export interface Command {
   /** Desired direction on the ground, length 0 to 1. */
@@ -68,6 +68,10 @@ export class Player {
   grounded = false;
   /** 1 when well, 0 when knocked out. */
   health = 1;
+  /** What is left of a bulletproof vest, 1 when new. */
+  armor = 0;
+  /** Hands up, 0 to 1. */
+  yielding = 0;
   posture: Posture = 'up';
   /** Arms out toward a car door, 0 to 1. For drawing. */
   reaching = 0;
@@ -208,6 +212,11 @@ export class Player {
 
   hurt(amount: number): void {
     if (amount <= 0 || this.posture === 'out') return;
+    if (this.armor > 0) {
+      const taken = Math.min(this.armor, amount * 0.75);
+      this.armor -= taken;
+      amount -= taken;
+    }
     this.health = Math.max(0, this.health - amount);
     this.sinceHurt = 0;
   }

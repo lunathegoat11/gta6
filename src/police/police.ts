@@ -439,7 +439,7 @@ export class Police {
     let kind: Shot['hit'] = normal ? 'wall' : null;
     if (body) {
       kind = 'player';
-      if (player.health <= harm) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
+      if (player.health <= harm - Math.min(player.armor, harm * 0.75)) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
       else player.hurt(harm);
     } else if (thing !== undefined) {
       const other = thing === car.body.handle ? car : this.traffic.cars.find((c) => c.body.handle === thing);

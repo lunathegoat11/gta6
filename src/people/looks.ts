@@ -45,4 +45,17 @@ export const SPECIAL = 100;
 
 export const officerLook = (face: number): Look => (face >= SPECIAL ? SWAT : OFFICERS[face % OFFICERS.length]!);
 
-export const strangerLook = (face: number): Look => STRANGERS[face % STRANGERS.length]!;
+/** Out for the night. The first is the DJ, then the bouncer, then the stage crew in matching gold. */
+const CLUB: Look[] = [
+  person(0x101014, 0x2fe0d0, 0x8a5a3c, 0x15161a, 0x2fe0d0, 0xf0eee9, 1.01, 'hat'),
+  person(0x0b0c0e, 0xe9e6df, 0x6b432c, 0x0d0e11, 0x0c0b0a, 0x0a0a0b, 1.13),
+  person(0xd8a52a, 0x15161a, 0xa8714c, 0x141518, 0x15130f, 0xf0eee9, 1),
+  person(0xc21f6b, 0x15161a, 0xd0a282, 0x17181c, 0x2a1a12, 0xe9e6df, 0.96, 'long'),
+  person(0x2a6fd0, 0xe9e6df, 0x6b432c, 0x2a2c31, 0x0f0d0b, 0xe9e6df, 1.04),
+  person(0xe9e6df, 0x9aa0a8, 0xe0b594, 0x1b2433, 0x6b3a1c, 0x24201d, 1.02),
+  person(0x6a2fb8, 0x15161a, 0x9b6a48, 0x101114, 0x15130f, 0xc9a13a, 0.94, 'long'),
+  person(0x15161a, 0xc21f2b, 0xc99a78, 0x33353b, 0x1c1714, 0xe9e6df, 1.03),
+  person(0x1fa37a, 0x15161a, 0x7a4d33, 0x15161a, 0x0f0d0b, 0xe9e6df, 0.97, 'long'),
+];
+
+export const strangerLook = (face: number): Look => (face >= 2000 ? CLUB[(face - 2000) % CLUB.length]! : STRANGERS[face % STRANGERS.length]!);

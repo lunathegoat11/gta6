@@ -1,14 +1,14 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
-import { Player, type Command } from '../player/player';
+import { Player, type Command, type Stance } from '../player/player';
 import { SOLID, THIN, PLAYER, TRAFFIC, VEHICLE } from '../world/solids';
 
 /**
  * walk: going about their day. look: stopped to stare at something. flee: running from it.
- * fight: going after whoever hit them. fall: off their feet, until they have got up again.
+ * yield: hands up, a gun is on them. fight: going after whoever hit them. fall: off their feet, until they have got up again.
  */
-export type State = 'walk' | 'look' | 'flee' | 'fight' | 'fall';
+export type State = 'walk' | 'look' | 'flee' | 'fight' | 'fall' | 'yield';
 
 /** Something people nearby notice. */
 export interface Alarm {
@@ -32,6 +32,8 @@ export interface Street {
   world: RAPIER.World;
   cars: readonly Hazard[];
   player: Player;
+  /** Rooms with one way out. */
+  rooms: readonly { inside: { back: number; front: number; half: number }; door: { x: number; z: number } }[];
   /** False while the player sits in a car. */
   onFoot: boolean;
 }
@@ -57,6 +59,10 @@ export class Person {
   time = 0;
   /** Seconds since they appeared. */
   age = 0;
+  /** Has handed over what they had. */
+  robbed = false;
+  /** What they do when nothing is going on, if not standing or walking. */
+  pastime: Stance = 'easy';
   /** What they stare at or run from. */
   readonly fear = new Vector3();
   /** Who they are fighting. */
@@ -88,6 +94,8 @@ export class Person {
     this.age = this.bumps = this.dodge = 0;
     this.sinceBump = 10;
     this.foe = null;
+    this.robbed = false;
+    this.body.yielding = 0;
     this.body.health = 1;
     this.body.wounds.length = 0;
     this.body.placeAt(feet);
@@ -106,7 +114,7 @@ export class Person {
     this.state = state;
     this.left = left;
     if (state !== 'fight') this.foe = null;
-    this.body.stance = state === 'fight' ? 'guard' : state === 'look' ? 'look' : 'easy';
+    this.body.stance = state === 'fight' ? 'guard' : state === 'look' ? 'look' : state === 'walk' ? this.pastime : 'easy';
   }
 
   flee(from: Vector3, seconds: number): void {
@@ -128,6 +136,18 @@ export class Person {
     this.become('fight', 14);
     this.foe = foe;
     this.sincePunch = 0.4;
+  }
+
+  /** Someone points a gun at them from close by. */
+  threatened(by: Player): void {
+    if (this.body.posture !== 'up' || this.state === 'fight') return;
+    this.fear.copy(by.feet);
+    this.become('yield', 0.5);
+  }
+
+  /** Goes after someone who started trouble. */
+  defend(against: Player): void {
+    if (this.active && this.body.posture === 'up' && this.state !== 'fight') this.fight(against);
   }
 
   /** Something loud or violent happened. */
@@ -236,8 +256,16 @@ export class Person {
       if (this.after === 'fight' && foe) this.fight(foe);
       else this.become('flee', 8);
     }
+    body.yielding += ((this.state === 'yield' ? 1 : 0) - body.yielding) * 0.14;
     command.x = command.z = 0;
     command.run = false;
+    if (this.state === 'yield') {
+      this.left -= TICK;
+      body.turnTo(Math.atan2(this.fear.x - body.feet.x, this.fear.z - body.feet.z));
+      if (this.left <= 0) this.flee(this.fear, 10);
+      body.tick(command);
+      return;
+    }
     if (this.state !== 'fight' && this.watchTraffic(street.cars)) {
       body.tick(command);
       return;
@@ -284,7 +312,13 @@ export class Person {
   private run(street: Street): void {
     const { command, body: { feet } } = this;
     if (this.ticks % THINK_EVERY === 0 || this.time < TICK * 1.5) {
-      clearest(street.world, feet, feet.x - this.fear.x, feet.z - this.fear.z, this.way);
+      // Indoors only the door helps, wherever the trouble is.
+      const room = street.rooms.find(({ inside, door }) => Math.abs(feet.x - door.x) < inside.half && feet.z > inside.back && feet.z < inside.front + 0.4);
+      if (room) {
+        this.left = Math.max(this.left, 3);
+        const lined = feet.z > room.inside.front - 2.2 && Math.abs(feet.x - room.door.x) < 0.45;
+        clearest(street.world, feet, room.door.x - feet.x, (lined ? room.inside.front + 3 : room.inside.front - 1.3) - feet.z, this.way);
+      } else clearest(street.world, feet, feet.x - this.fear.x, feet.z - this.fear.z, this.way);
     }
     command.x = this.way.x;
     command.z = this.way.z;

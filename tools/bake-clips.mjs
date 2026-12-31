@@ -20,7 +20,7 @@ for (const s of ['Left', 'Right']) {
     [`${s}UpLeg`]: 'Hips', [`${s}Leg`]: `${s}UpLeg`, [`${s}Foot`]: `${s}Leg`, [`${s}ToeBase`]: `${s}Foot`,
   });
 }
-/** travel: moves over the ground, which the game does itself. highest: hips may not rise above this, for the same reason. */
+/** stays: dances around one spot, so whatever ground it gains is taken out again. travel: moves over the ground, which the game does itself. highest: hips may not rise above this, for the same reason. */
 const CLIPS = {
   idle: { file: 'idle', fps: 15 },
   look: { file: 'look', fps: 15 },
@@ -31,6 +31,9 @@ const CLIPS = {
   punch: { file: 'punch', fps: 30 },
   guard: { file: 'guard', fps: 30 },
   hit: { file: 'hit', fps: 30 },
+  house: { file: 'house', fps: 20, stays: true },
+  dance: { file: 'dance', fps: 20, stays: true },
+  hiphop: { file: 'hiphop', fps: 20, stays: true },
 };
 
 const load = (file) => {
@@ -57,7 +60,7 @@ const out = {
   clips: {},
 };
 
-for (const [name, { file, fps, travel, highest }] of Object.entries(CLIPS)) {
+for (const [name, { file, fps, travel, highest, stays }] of Object.entries(CLIPS)) {
   const root = load(file);
   const clip = root.animations[0];
   const bones = bonesOf(root);
@@ -89,6 +92,10 @@ for (const [name, { file, fps, travel, highest }] of Object.entries(CLIPS)) {
       worst = Math.max(worst, at[i].distanceTo(bones[i].getWorldPosition(new Vector3()).divideScalar(100)));
     });
     p.z -= distance * (f / frames);
+    if (stays) {
+      p.x -= (start.x + (end.x - start.x) * (f / frames)) / 100;
+      p.z -= (start.z + (end.z - start.z) * (f / frames)) / 100;
+    }
     if (highest) p.y = Math.min(p.y, highest);
     hips.push(...p.toArray().map((n) => Math.round(n * 1e4)));
     world.forEach((q, i) => {

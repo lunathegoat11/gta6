@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry, PointLight } from 'three';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry } from 'three';
 import { BRICKS, FLOOR, SHOP, type Brick, type Look } from './look';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import type { ParkedPlan } from '../traffic/traffic';
@@ -25,12 +25,32 @@ const PAINT = [0x1c3554, 0x6e1512, 0xb4b8bc, 0x101214, 0x2c3a33, 0xd8d8d4];
 const PARKED = ['sedan', 'suv', 'coupe', 'sedan', 'sport', 'suv'] as const;
 
 const SIGNAL = 0xc79a1c;
-const ROOM = 9; // how deep a shop goes into its building
 const CEILING = 3.4;
+const STAGE = 0.62;
+/** Faces from here on belong to the club: its DJ, its bouncer, the dancers on stage, then the guests. */
+export const CLUB_FACES = 2000;
+
+/** A ground floor one can walk into. x is any point of the building it is in; lamp is null where it is dark. */
+interface Venue { kind: ShopPlan['kind']; x: number; sign: number; depth: number; floor: number; walls: number; rear: number; lamp: [number, number, number] | null }
+const VENUES: Venue[] = [
+  { kind: 'guns', x: 41.5, sign: GUN_SHOP, depth: 9, floor: 0x5e4a38, walls: 0x5d5b52, rear: 0x474d48, lamp: [4.5, 4, 3.1] },
+  { kind: 'clothes', x: 19.6, sign: GUN_SHOP + 1, depth: 9, floor: 0x8a7a63, walls: 0xb9b4a8, rear: 0xc7c2b6, lamp: [4.6, 4.4, 4] },
+  { kind: 'market', x: 1.5, sign: GUN_SHOP + 2, depth: 9, floor: 0x9a9990, walls: 0xa7aea0, rear: 0xa7aea0, lamp: [4.2, 4.6, 4.7] },
+  { kind: 'club', x: -33.7, sign: GUN_SHOP + 3, depth: 17, floor: 0x101014, walls: 0x15121b, rear: 0x0e0b16, lamp: null },
+];
+
+/** Someone who belongs in a place, where they stand and what they do there. */
+export interface Guest { x: number; y: number; z: number; heading: number; does: 'dance' | 'house' | 'hiphop' | 'guard'; face: number }
 
 /** A shop one can go into. */
 export interface ShopPlan {
-  kind: 'guns';
+  kind: 'guns' | 'clothes' | 'market' | 'club';
+  /** What is in the till, dollars. */
+  till: [number, number];
+  guests: Guest[];
+  /** The lit dance floor, and where the walls of the club are. */
+  floor?: { x: number; z: number; width: number; depth: number };
+  inside: { back: number; front: number; half: number };
   /** The middle of the room. */
   x: number; z: number;
   /** Where the clerk stands, where one stands to buy, and the way in. */
@@ -324,10 +344,15 @@ class BlockBuilder {
     const floors = tower ? rnd.int(9, 14) : rnd.int(3, 6);
     const brick = deco.pick(BRICKS);
     const top = SHOP + floors * FLOOR;
-    // One of them can be walked into.
-    const venue = side === 1 && !tower && Math.abs(x - 41) < 5 && this.shops.length === 0 ? GUN_SHOP : undefined;
-    if (venue === undefined) this.block(x, 0, z, width, top, ROW_DEPTH);
-    else this.gunShop(x, front, width, top);
+    // Some of them can be walked into.
+    const open = side === 1 && !tower ? VENUES.find((v) => Math.abs(x - v.x) < width / 2) : undefined;
+    const venue = open?.sign;
+    const room = open?.depth ?? 0;
+    if (!open) this.block(x, 0, z, width, top, ROW_DEPTH);
+    else {
+      this.shell(x, front, width, top, open);
+      ({ guns: () => this.gunShop(x, front, width), clothes: () => this.clothesShop(x, front, width), market: () => this.market(x, front, width), club: () => this.club(x, front, width) })[open.kind]();
+    }
 
     // Behind the modelled fronts stands a plain box wearing a picture of the same brick. Higher up it comes
     // forward and takes over, where nobody can tell from the street.
@@ -339,7 +364,7 @@ class BlockBuilder {
     if (venue === undefined) inset(0, seam, 1.2);
     else {
       inset(CEILING + 0.1, seam, 1.2);
-      this.box(`facade_${brick}`).stand(x, 0, (front - ROOM + back) / 2, width, CEILING + 0.1, ROW_DEPTH - ROOM, 0xffffff);
+      this.box(`facade_${brick}`).stand(x, 0, (front - room + back) / 2, width, CEILING + 0.1, ROW_DEPTH - room, 0xffffff);
     }
     if (seam < top) inset(seam, top, 0);
 
@@ -357,16 +382,16 @@ class BlockBuilder {
     if (!tower && deco.chance(0.6)) this.fireEscape(x + deco.range(-1, 1) * Math.max(0, width / 2 - 2.6), front, side, floors);
   }
 
-  /** A room on the ground floor behind an open door: counter, racks, shelves, and someone to sell you things. */
-  private gunShop(x: number, front: number, width: number, top: number): void {
-    const back = front - ROOM;
+  /** An empty room on the ground floor, with a door that stands open. */
+  private shell(x: number, front: number, width: number, top: number, { depth, floor, walls, rear, lamp }: Venue): void {
+    const back = front - depth;
     const deep = front - 0.3 - back;
     const middle = back + deep / 2;
     const inner = width - 0.4;
     // Solid all around, with a ceiling, but only glass and a gap toward the street.
     this.block(x, CEILING, front - ROW_DEPTH / 2, width, top - CEILING, ROW_DEPTH);
-    this.block(x, 0, (back + front - ROW_DEPTH) / 2, width, CEILING, ROW_DEPTH - ROOM);
-    for (const s of [-1, 1]) this.block(x + s * (width / 2 - 0.1), 0, front - ROOM / 2, 0.2, CEILING, ROOM);
+    this.block(x, 0, (back + front - ROW_DEPTH) / 2, width, CEILING, ROW_DEPTH - depth);
+    for (const s of [-1, 1]) this.block(x + s * (width / 2 - 0.1), 0, front - depth / 2, 0.2, CEILING, depth);
     const bay = width / 3;
     const gap = 0.62 * (bay / BAY);
     for (const s of [-1, 1]) {
@@ -375,17 +400,107 @@ class BlockBuilder {
       this.block(x + s * (gap + 0.05), 0, front - 0.4, 0.08, CEILING, 0.75, THIN);
     }
     const room = this.box('indoor');
-    room.stand(x, CURB - 0.02, middle, inner, 0.03, deep + 0.4, 0x5e4a38);
-    room.stand(x, CEILING - 0.04, middle, inner, 0.05, deep, 0x9d998f);
-    room.stand(x, CURB, back + 0.02, inner, CEILING - CURB, 0.04, 0x474d48);
+    room.stand(x, CURB - 0.02, middle, inner, 0.03, deep + 0.4, floor);
+    room.stand(x, CEILING - 0.04, middle, inner, 0.05, deep, lamp ? 0x9d998f : 0x0c0c0f);
+    room.stand(x, CURB, back + 0.02, inner, CEILING - CURB, 0.04, rear);
     for (const s of [-1, 1]) {
-      room.stand(x + s * (inner / 2 - 0.02), CURB, middle, 0.04, CEILING - CURB, deep, 0x5d5b52);
+      room.stand(x + s * (inner / 2 - 0.02), CURB, middle, 0.04, CEILING - CURB, deep, walls);
       room.stand(x + s * (inner / 2 - 0.05), CURB, middle, 0.03, 0.14, deep, 0x17140f);
     }
+    if (!lamp) return;
     for (const z of [back + 2, back + 5.4]) for (const s of [-1, 1]) {
-      this.lights.add(x + s * 2.1, CEILING - 0.06, z, 2.3, 0.03, 0.16, new Color(4.5, 4, 3.1));
+      this.lights.add(x + s * 2.1, CEILING - 0.06, z, 2.3, 0.03, 0.16, new Color(...lamp));
       room.stand(x + s * 2.1, CEILING - 0.05, z, 2.4, 0.05, 0.26, 0x33322f);
     }
+  }
+
+  /** Furniture people walk around. yaw 0 faces the street. */
+  private furnish(name: string, x: number, z: number, yaw: number, w: number, h: number, d: number, y = CURB): void {
+    this.kit(name).put(x, y, z, yaw);
+    // The models have their backs at 0 and reach forward.
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const turned = Math.abs(sin) > 0.7;
+    const out = name === 'rail' || name === 'table' || name === 'bar' || name === 'stool' || name === 'lowtable' || name === 'decks' ? 0 : d / 2;
+    this.block(x + sin * out, y, z + cos * out, turned ? d : w, h, turned ? w : d, THIN);
+  }
+
+  private clothesShop(x: number, front: number, width: number): void {
+    const back = front - VENUES[1]!.depth;
+    const wall = (width - 0.4) / 2 - 0.05;
+    this.furnish('shoes', x - 1.25, back + 0.05, 0, 2.4, 2.2, 0.35);
+    this.furnish('shoes', x - wall, back + 3.1, Math.PI / 2, 2.4, 2.2, 0.35);
+    for (const [rx, rz, yaw] of [[wall - 0.5, 3.4, Math.PI / 2], [wall - 0.5, 5.6, Math.PI / 2], [-wall + 0.5, 6, Math.PI / 2], [-1.5, 3.1, 0]] as const) this.furnish('rail', x + rx, back + rz, yaw, 1.7, 1.5, 0.6);
+    this.furnish('table', x + 1.15, back + 4.6, 0, 1.6, 0.95, 0.9);
+    this.furnish('table', x - 1.6, back + 5, 0, 1.6, 0.95, 0.9);
+    this.kit('counter').put(x + 2.4, CURB, back + 1.9, 0, 0xffffff, 0.9);
+    this.kit('till').put(x + 2.7, CURB + 1.04, back + 1.9, Math.PI);
+    this.block(x + 2.4, CURB, back + 1.9, 2.7, 1.05, 0.74, THIN);
+    this.shops.push({
+      kind: 'clothes', x, z: back + 4.5, clerk: { x: x + 2.3, z: back + 0.85 }, customer: { x: x + 2.2, z: back + 2.85 }, door: { x, z: front }, till: [180, 420], guests: [], inside: { back, front, half: width / 2 },
+      neon: { word: 'OPEN', color: '#59c7ff', x: x + width / 3, y: CURB + 2.1, z: front - 0.24, width: 1.5 },
+    });
+  }
+
+  private market(x: number, front: number, width: number): void {
+    const back = front - VENUES[2]!.depth;
+    const wall = (width - 0.4) / 2 - 0.05;
+    for (const i of [-1, 0, 1]) this.furnish('cooler', x - 1.1 + i * 1.82, back + 0.05, 0, 1.8, 2.2, 0.72);
+    // Two aisles of shelves back to back, and more along the wall.
+    for (const z of [3, 4.6]) for (const turn of [1, -1]) this.kit('shelf').put(x - 1.6 + turn * 0.02, CURB, back + z, (turn * Math.PI) / 2);
+    this.block(x - 1.6, CURB, back + 3.8, 0.8, 2, 3.1, THIN);
+    for (const z of [2.4, 4, 5.6]) {
+      this.kit('shelf').put(x - wall, CURB, back + z, Math.PI / 2);
+      this.block(x - wall + 0.18, CURB, back + z, 0.4, 2, 1.5, THIN);
+    }
+    this.kit('counter').put(x + wall - 1.45, CURB, back + 4.3, -Math.PI / 2);
+    this.kit('till').put(x + wall - 1.45, CURB + 1.04, back + 4.6, Math.PI / 2);
+    this.block(x + wall - 1.45, CURB, back + 4.3, 0.74, 1.05, 3, THIN);
+    for (const z of [3.5, 5]) this.kit('shelf').put(x + wall, CURB, back + z, -Math.PI / 2);
+    this.shops.push({
+      kind: 'market', x, z: back + 4.5, clerk: { x: x + wall - 0.72, z: back + 4.3 }, customer: { x: x + wall - 2.4, z: back + 4.3 }, door: { x, z: front }, till: [120, 340], guests: [], inside: { back, front, half: width / 2 },
+      neon: { word: 'DELI', color: '#58ff8a', x: x + width / 3, y: CURB + 2.1, z: front - 0.24, width: 1.5 },
+    });
+  }
+
+  /** Dark, loud and deep: a stage at the back, a lit floor in the middle, the bar on one side and seats on the other. */
+  private club(x: number, front: number, width: number): void {
+    const back = front - VENUES[3]!.depth;
+    const wall = (width - 0.4) / 2 - 0.05;
+    const room = this.box('indoor');
+    // Nobody looks in from the street.
+    for (const s of [-1, 1]) room.stand(x + s * (width / 3), CURB + 0.6, front - 0.32, width / 3 - 0.1, 2.7, 0.05, 0x060608);
+    room.stand(x, CURB, back + 1.5, width - 0.45, STAGE, 3, 0x0b0b0e);
+    room.stand(x, CURB + STAGE - 0.05, back + 3.01, width - 0.45, 0.05, 0.03, 0x8a1fd0);
+    this.block(x, CURB, back + 1.5, width - 0.4, STAGE, 3, THIN);
+    this.furnish('decks', x, back + 0.95, 0, 2.6, 1.05, 0.85, CURB + STAGE);
+    for (const s of [-1, 1]) this.furnish('speaker', x + s * (wall - 0.55), back + 0.7, 0, 0.84, 1.9, 0.57, CURB + STAGE);
+    this.furnish('backbar', x + wall, back + 8.2, -Math.PI / 2, 3.6, 2.6, 0.47);
+    this.furnish('bar', x + wall - 1.62, back + 8.2, -Math.PI / 2, 3.7, 1.08, 0.74);
+    for (const z of [6.9, 7.6, 9.4]) this.furnish('stool', x + wall - 2.35, back + z, 0, 0.36, 0.8, 0.36);
+    for (const z of [9.6, 12, 14.4]) this.furnish('booth', x - wall, back + z, Math.PI / 2, 2, 1, 0.75);
+    for (const z of [9.6, 12, 14.4]) this.furnish('lowtable', x - wall + 1.25, back + z, 0, 0.5, 0.55, 0.5);
+    this.furnish('booth', x + wall, back + 12.6, -Math.PI / 2, 2, 1, 0.75);
+    const floor = { x: x - 0.75, z: back + 6, width: 5.6, depth: 5 };
+    const guests: Guest[] = [{ x, z: back + 0.45, y: STAGE, heading: 0, does: 'dance', face: CLUB_FACES }, { x: x + 1.75, z: front + 1.15, y: 0, heading: 0, does: 'guard', face: CLUB_FACES + 1 }];
+    for (const i of [-1, 0, 1]) guests.push({ x: x + i * 1.9, z: back + 2.1, y: STAGE, heading: 0, does: 'hiphop', face: CLUB_FACES + 2 });
+    for (let i = 0; i < 9; i++) {
+      guests.push({
+        x: floor.x - 1.95 + (i % 3) * 1.9 + this.deco.range(-0.3, 0.3), z: floor.z - 1.6 + Math.floor(i / 3) * 1.5 + this.deco.range(-0.25, 0.25), y: 0,
+        heading: Math.PI + this.deco.range(-0.8, 0.8), does: i % 2 ? 'house' : 'dance', face: CLUB_FACES + 3 + i,
+      });
+    }
+    this.shops.push({
+      kind: 'club', x, z: back + 7, clerk: { x: x + wall - 0.85, z: back + 8.2 }, customer: { x: x + wall - 2.6, z: back + 8.5 }, door: { x, z: front }, till: [400, 900], guests, floor, inside: { back, front, half: width / 2 },
+      neon: { word: 'CLUB', color: '#ff2fd0', x: x - width / 3, y: CURB + 2, z: front - 0.24, width: 1.9 },
+    });
+  }
+
+  /** Counter, racks, shelves, and someone to sell you things. */
+  private gunShop(x: number, front: number, width: number): void {
+    const back = front - VENUES[0]!.depth;
+    const middle = back + (front - 0.3 - back) / 2;
+    const inner = width - 0.4;
+    const bay = width / 3;
 
     // What is for sale hangs on the wall behind the counter and lies under its glass.
     const guns = ['gun_rifle', 'gun_shotgun', 'gun_smg', 'gun_pistol'] as const;
@@ -410,7 +525,7 @@ class BlockBuilder {
       this.block(at - s * 0.18, CURB, z, 0.4, 2, 1.5, THIN);
     }
     this.shops.push({
-      kind: 'guns', x, z: middle, clerk: { x, z: back + 1.25 }, customer: { x, z: counter + 0.95 }, door: { x, z: front },
+      kind: 'guns', x, z: middle, clerk: { x, z: back + 1.25 }, customer: { x, z: counter + 0.95 }, door: { x, z: front }, till: [300, 700], guests: [], inside: { back, front, half: width / 2 },
       neon: { word: 'GUNS', color: '#ff3a24', x: x + bay, y: CURB + 1.95, z: front - 0.24, width: 1.9 },
     });
   }
@@ -430,6 +545,7 @@ class BlockBuilder {
       }
     }
     // Rear yards: a fence down the middle.
+    this.shops.sort((a, b) => VENUES.findIndex((v) => v.kind === a.kind) - VENUES.findIndex((v) => v.kind === b.kind));
     this.boxes.stand(0, CURB, 0, 2 * half - 4, 2, 0.12, 0x6b5a48);
     this.block(0, CURB, 0, 2 * half - 4, 2, 0.12);
   }
@@ -575,12 +691,10 @@ export function createBlock(seed: number, look: Look) {
   const b = layOutBlock(seed);
   const group = new Group();
   group.add(createRoad(look), ...b.still.flatMap((s) => s.build(look)), b.signs.build());
-  for (const { neon: n, x, z } of b.shops) {
+  for (const { neon: n } of b.shops) {
     const sign = neon(n.word, n.color, n.width);
     sign.position.set(n.x, n.y, n.z);
-    const lamp = new PointLight(0xffe0b4, 38, 12, 1.3);
-    lamp.position.set(x, 2.75, z + 0.4);
-    group.add(sign, lamp);
+    group.add(sign);
   }
   // Props need to find the drawn copies that belong to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build(look)] as const));
