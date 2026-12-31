@@ -68,6 +68,8 @@ export class Player {
   landing = false;
   /** Seconds since they were last hit without going down. */
   flinch = Infinity;
+  /** Metres to be moved aside in the next tick, by someone standing too close. */
+  readonly shove = new Vector3();
   /** How far through getting up, 0 to 1. */
   rise = 0;
   /** Which way the body lies while tumbling. */
@@ -262,6 +264,13 @@ export class Player {
     this.heading += MathUtils.clamp(off * (1 - Math.exp(-TURN * TICK)), -FASTEST_TURN * TICK, FASTEST_TURN * TICK);
   }
 
+  /** How fast they are moving toward a place, metres per second. */
+  closing(on: Vector3): number {
+    const x = on.x - this.feet.x;
+    const z = on.z - this.feet.z;
+    return (this.velocity.x * x + this.velocity.z * z) / (Math.hypot(x, z) || 1);
+  }
+
   private act(): void {
     this.flinch += TICK;
     this.landing = false;
@@ -318,7 +327,8 @@ export class Player {
       v.y = Math.max(v.y - GRAVITY * TICK, -40);
     }
 
-    const wanted = { x: v.x * TICK, y: v.y * TICK, z: v.z * TICK };
+    const wanted = { x: v.x * TICK + this.shove.x, y: v.y * TICK, z: v.z * TICK + this.shove.z };
+    this.shove.set(0, 0, 0);
     // Asked to move by nothing, Rapier's step-up launches the player, so don't ask.
     let moved: { x: number; y: number; z: number } = wanted;
     if (wanted.x || wanted.y || wanted.z) {

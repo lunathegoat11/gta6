@@ -1,118 +1,113 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3 } from 'three';
-import { TICK } from '../core/physics';
-import type { Traffic } from '../traffic/traffic';
-import { Random } from '../world/random';
+import { Vector3, type Camera } from 'three';
 import { HALF_X, HALF_Z } from '../world/grid';
-import { Person, pickWay } from './people';
+import type { Random } from '../world/random';
+import { Person, type Street } from './person';
 
-/** Metres off the middle of the sidewalk: the walking strip sits on either side of the block. */
-const STRIP_Z = HALF_Z - 2.2;
-const REACH_X = HALF_X - 4;
-const SPAN = 30; // how far from the player walkers are placed when they are moved
-const SCARE = 11; // metres at which a passing car makes someone run
-const THINK_EVERY = 6;
-const CALM_AFTER = 2.5; // seconds without a car near before walking again
+/** The clear part of the sidewalk, between the shops and the row of lamps, trees and bins. */
+const NEAR_SHOPS = HALF_Z - 3.8;
+const NEAR_CURB = HALF_Z - 1.7;
+const END = HALF_X - 3; // how far along the block people walk before turning around
+const AROUND = 60; // metres from the player people are put
 
-/** Pedestrians who walk the sidewalks, step out of the way of fast cars, and move on once it is clear. */
+interface Errand { /** Which way along the block, 1 or -1. */ way: number; /** Their line on the sidewalk. */ lane: number; pace: number; pause: number }
+
+/** Pedestrians. They walk up and down the block until something happens to them. */
 export class Crowd {
-  readonly all: Person[] = [];
-  private calm: number[] = [];
-  private goal: number[] = [];
-  private ticks = 0;
-  private threat = new Vector3();
+  readonly all: Person[];
+  readonly errands: Errand[];
+  private facing = new Vector3();
+  private spot = new Vector3();
 
-  constructor(private world: RAPIER.World, private traffic: Traffic, size: number, private rnd: Random, focus: Vector3) {
-    for (let i = 0; i < size; i++) {
-      this.all.push(new Person(world));
-      this.calm.push(0);
-      this.goal.push(0);
-    }
+  constructor(world: RAPIER.World, size: number, private rnd: Random, focus: Vector3) {
+    this.all = Array.from({ length: size }, () => new Person(world));
+    this.errands = this.all.map(() => ({ way: 1, lane: NEAR_SHOPS, pace: 0.7, pause: 0 }));
     this.reset(focus);
   }
 
-  /** Puts everyone on the sidewalk near the focus point (usually the player). */
+  /** Spreads everyone over the sidewalks around the focus point, usually the player. */
   reset(focus: Vector3): void {
+    this.all.forEach((p) => p.vanish());
+    this.all.forEach((_, i) => this.place(i, focus, () => true));
+  }
+
+  tick(street: Street): void {
     this.all.forEach((p, i) => {
-      p.active = true;
-      p.face = this.rnd.int(0, 1000);
+      if (p.active) p.live(street, () => this.stroll(p, this.errands[i]!));
+    });
+  }
+
+  private stroll(p: Person, e: Errand): void {
+    const { body: { feet, heading }, command } = p;
+    if (e.pause > 0) {
+      e.pause -= 1 / 60;
+      p.body.turnTo(Math.sign(feet.z) > 0 ? Math.PI : 0); // a look at the shop window
+      return;
+    }
+    if (this.rnd.chance(0.0006)) e.pause = this.rnd.range(3, 7);
+    const row = feet.z >= 0 ? 1 : -1;
+    let x = e.way;
+    let z = 0;
+    if (Math.abs(feet.z) < NEAR_SHOPS - 1) {
+      // Beside the block, on an avenue: around the corner first.
+      x = Math.sign(feet.x) * (HALF_X - 1.5) - feet.x;
+      z = row * 3;
+    } else {
+      if (feet.x * e.way > END) e.way = -e.way;
+      z = (row * e.lane - feet.z) * 0.9;
+      // Someone coming the other way: both keep to their right.
+      for (const o of this.all) {
+        if (o === p || !o.active) continue;
+        const ox = (o.body.feet.x - feet.x) * e.way;
+        const oz = o.body.feet.z - feet.z;
+        if (ox < 0 || ox > 2.2 || Math.abs(oz) > 0.75) continue;
+        z += e.way * (1 - Math.abs(oz) / 0.75) * 0.9;
+      }
+    }
+    const length = Math.hypot(x, z) || 1;
+    command.x = (x / length) * e.pace;
+    command.z = (z / length) * e.pace;
+    // Pushing against something without getting anywhere: try the other way.
+    if (p.body.actual.length() < 0.2 && p.time > 1 && Math.cos(heading - Math.atan2(x, z)) > 0.95) {
+      e.way = -e.way;
+      e.lane = this.rnd.range(NEAR_SHOPS, NEAR_CURB);
       p.time = 0;
-      p.command.run = false;
-      p.body.show();
-      this.place(p, i, focus);
-    });
+    }
   }
 
-  /** One physics tick, before world.step(). */
-  tick(focus: Vector3): void {
-    this.ticks++;
+  /** Brings back people who ran off or were left lying, but only from and to where nobody is looking. */
+  tidy(camera: Camera, focus: Vector3): void {
+    camera.getWorldDirection(this.facing);
+    const unseen = (at: Vector3) => {
+      const x = at.x - camera.position.x;
+      const z = at.z - camera.position.z;
+      const far = Math.hypot(x, z);
+      return far > 75 || (far > 18 && x * this.facing.x + z * this.facing.z < -0.1 * far);
+    };
     this.all.forEach((p, i) => {
-      if (!p.active) return;
-      const { body } = p;
-      if (body.feet.distanceTo(focus) > SPAN * 3) {
-        this.place(p, i, focus);
-        return;
-      }
-      if (body.posture === 'out') return;
-      if (body.posture === 'down') { body.tick(p.command); return; }
-      const runner = this.traffic.hitting(body)?.velocity;
-      if (runner) {
-        body.struck(runner);
-        body.tick(p.command);
-        return;
-      }
-      this.traffic.walkers.push(body);
-      const car = this.nearestMover(body.feet);
-      if (car) {
-        this.calm[i] = CALM_AFTER;
-        this.threat.copy(car.position);
-        if (this.ticks % THINK_EVERY === (i % THINK_EVERY)) pickWay(this.world, p, this.threat);
-        p.command.run = true;
-      } else {
-        this.calm[i] = Math.max(0, this.calm[i]! - TICK);
-        if (this.calm[i]! <= 0) this.walk(p, i);
-      }
-      body.tick(p.command);
+      const { feet } = p.body;
+      const lost = Math.abs(feet.z) > HALF_Z + 6 && p.state === 'walk';
+      if (p.active && !(unseen(feet) && (feet.distanceTo(focus) > AROUND + 20 || lost || p.body.posture === 'out'))) return;
+      this.place(i, focus, unseen);
     });
   }
 
-  private nearestMover(feet: Vector3) {
-    let found = null;
-    let best = SCARE;
-    for (const car of this.traffic.cars) {
-      const d = car.position.distanceTo(feet);
-      if (d > best || car.velocity.lengthSq() < 9) continue;
-      // Only a car that is coming toward them counts.
-      const toward = car.velocity.x * (feet.x - car.position.x) + car.velocity.z * (feet.z - car.position.z);
-      if (toward <= 0) continue;
-      best = d;
-      found = car;
+  private place(i: number, focus: Vector3, allowed: (at: Vector3) => boolean): void {
+    const { rnd } = this;
+    const e = this.errands[i]!;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      e.lane = rnd.range(NEAR_SHOPS, NEAR_CURB);
+      e.way = rnd.chance(0.5) ? 1 : -1;
+      e.pace = rnd.range(0.58, 0.78);
+      e.pause = 0;
+      const x = Math.max(-END, Math.min(END, focus.x + rnd.range(-AROUND, AROUND)));
+      this.spot.set(x, 0.2, (rnd.chance(0.5) ? 1 : -1) * e.lane);
+      if (this.spot.distanceTo(focus) < 3 || !allowed(this.spot)) continue;
+      if (this.all.some((o) => o.active && o.body.feet.distanceTo(this.spot) < 2)) continue;
+      const p = this.all[i]!;
+      p.appear(rnd.int(0, 1000), this.spot);
+      p.body.heading = (e.way * Math.PI) / 2;
+      return;
     }
-    return found;
-  }
-
-  /** Heads for a spot further along the sidewalk, picking a new one once there. */
-  private walk(p: Person, i: number): void {
-    const { feet } = p.body;
-    if (this.goal[i] === 0 || Math.abs(feet.x - this.goal[i]!) < 1.5) {
-      this.goal[i] = this.rnd.range(-REACH_X, REACH_X);
-    }
-    const dx = this.goal[i]! - feet.x;
-    const dz = (Math.sign(feet.z) * STRIP_Z - feet.z) * 2;
-    const len = Math.hypot(dx, dz) || 1;
-    p.command.x = dx / len;
-    p.command.z = dz / len;
-    p.command.run = false;
-  }
-
-  /** Moves someone who has wandered far away back onto the sidewalk near the focus. */
-  private place(p: Person, i: number, focus: Vector3): void {
-    const x = Math.max(-REACH_X, Math.min(REACH_X, focus.x + this.rnd.range(-SPAN, SPAN)));
-    const z = (this.rnd.chance(0.5) ? 1 : -1) * STRIP_Z;
-    p.body.placeAt(new Vector3(x, 0.2, z));
-    this.goal[i] = 0;
-    this.calm[i] = 0;
-    p.command.x = 0;
-    p.command.z = 0;
   }
 }

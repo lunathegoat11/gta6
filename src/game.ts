@@ -63,7 +63,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   player.heading = FACING_WEST + Math.PI;
   const figure = new Figure(PLAYER_LOOK);
   /** Everyone else on foot, each with a figure for every look they have had so far. */
-  const others = [...people.all, ...sim.crowd.all].map((who) => ({ who, looks: new Map<object, Figure>() }));
+  const others = sim.everyone.map((who) => ({ who, looks: new Map<object, Figure>() }));
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
@@ -218,6 +218,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const spill of sim.spills) blood.splat(spill.at, spill.size);
+      for (const { at, on } of sim.punches) {
+        effects.punch(at, on.feet.y);
+        if (at.distanceTo(player.feet) < 4) feel.hit(on === player ? 5 : 2.5);
+      }
       for (const { at, ride } of sim.blasts) {
         effects.explode(at, ride.color, groundBelow(at, 0.5));
         feel.hit(20 * Math.max(0, 1 - at.distanceTo(camera.position) / 70));
@@ -252,6 +256,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     signalLights.update();
     traffic.tidy(camera, dt);
     people.tidy(camera);
+    sim.crowd.tidy(camera, sim.driving ? car.position : player.feet);
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
     garage.sweep();

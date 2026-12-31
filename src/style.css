@@ -65,7 +65,7 @@ canvas { display: block; touch-action: none; cursor: grab; }
 }
 .warning[hidden], .speed[hidden], .prompt[hidden], .wanted[hidden], .objective[hidden], .dialogue[hidden] { display: none; }
 .objective {
-  position: fixed; left: 20px; top: 16px; pointer-events: none; padding: 6px 12px; border-radius: 6px;
+  position: fixed; left: 50%; top: 16px; transform: translateX(-50%); pointer-events: none; padding: 6px 12px; border-radius: 6px;
   background: rgb(12 14 18 / 82%); color: #f4f1ea; font-size: 15px; font-weight: 600;
 }
 .dialogue {

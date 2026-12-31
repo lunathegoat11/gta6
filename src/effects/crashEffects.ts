@@ -20,6 +20,8 @@ const TRIM = new Color(0x24262a);
 const CHROME = new Color(0xb8bdc1);
 const PAPER = [new Color(0xe6e0cf), new Color(0xc7a67a), new Color(0x7f9aa8)];
 const JET_SECONDS = 25;
+const BLOOD = new Color(0xa1101a);
+const STILL = new Vector3();
 
 /** Everything a crash throws up: sparks, dust, bits of car, engine smoke, and water from hydrants. */
 export class CrashEffects {
@@ -104,6 +106,12 @@ export class CrashEffects {
         for (let i = 0; i < 7; i++) this.bit(point, direction, car.velocity, 4, GLASS, 0.08, ground, 9);
       }
     }
+  }
+
+  /** A fist lands: a small puff and a few drops. */
+  punch(at: Vector3, ground: number): void {
+    for (let i = 0; i < 3; i++) this.puff(at, UP, 0.7, { ground, life: 0.28, size: 0.08, grow: 0.3, color: DUST, alpha: 0.35, lift: 0 });
+    for (let i = 0; i < 6; i++) this.bit(at, UP, STILL, 1.6, BLOOD, 0.035, ground, 5);
   }
 
   /** Dust kicked up by someone sliding along the road. */

@@ -2,9 +2,10 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { Crowd } from './people/crowd';
-import { People, type Person } from './people/people';
+import { People } from './people/people';
+import { inReach, type Alarm, type Hazard, type Person } from './people/person';
 import { Police } from './police/police';
-import { Player, type Command } from './player/player';
+import { Player, RADIUS, type Command } from './player/player';
 import { Traffic, runsInto, type ParkedPlan } from './traffic/traffic';
 import type { TrafficCar } from './traffic/trafficCar';
 import { distanceTo, exitBeside } from './vehicle/beside';
@@ -21,6 +22,10 @@ const PULL_AT = 0.45; // seconds into a theft when the driver comes out
 const EMPTY_CAR = 0.4; // seconds it takes to get into one nobody sits in
 const FULL_CAR = 1.05;
 const BLAST = 11; // metres an explosion reaches
+const FIST = 0.19; // health a punch costs
+const STRANGER_FIST = 0.1; // and one the player takes
+const WITNESS = 22; // metres from which someone sees a punch and calls it in
+const CROWD = 16;
 
 export interface Plan { props: PropPlan[]; parked: ParkedPlan[] }
 
@@ -33,12 +38,16 @@ export class Simulation {
   readonly car: Car;
   readonly traffic: Traffic;
   readonly people: People;
-  /** Pedestrians who only walk about and run from traffic. */
+  /** Pedestrians. */
   readonly crowd: Crowd;
   /** Wanted level and the chasing police cars. */
   readonly police: Police;
-  private hitAt = new Map<Person, number>();
-  private ticks = 0;
+  /** Everyone on foot but the player, whether they are out right now or not. */
+  readonly everyone: Person[];
+  /** Punches that landed this tick: where, and on whom. */
+  readonly punches: { at: Vector3; on: Player }[] = [];
+  private cars: Hazard[];
+  private sinceAssault = 60;
   driving = false;
   /** Explosions this tick, at road level. */
   readonly blasts: { at: Vector3; ride: Ride }[] = [];
@@ -60,8 +69,10 @@ export class Simulation {
     this.car = new Car(world, place.car.x, place.car.z, place.car.heading);
     this.own = this.car.ride;
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked);
-    this.people = new People(world, this.traffic, this.car);
-    this.crowd = new Crowd(world, this.traffic, 10, new Random(4242), this.player.feet);
+    this.people = new People(world, this.traffic);
+    this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
+    this.everyone = [...this.people.all, ...this.crowd.all];
+    this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(this.traffic);
   }
 
@@ -173,7 +184,6 @@ export class Simulation {
     this.people.reset();
     this.crowd.reset(this.player.feet);
     this.police.reset();
-    this.hitAt.clear();
     if (!this.driving && Math.hypot(player.feet.x - place.car.x, player.feet.z - place.car.z) > 3) {
       const old = this.traffic.cars.find((c) => c.ride === this.own);
       if (old) this.swapWith(old);
@@ -196,12 +206,16 @@ export class Simulation {
     if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
     car.tick();
     props.tick(car);
+    traffic.walkers.length = 0;
+    for (const { active, body } of this.everyone) if (active && body.posture === 'up') traffic.walkers.push(body);
     traffic.tick(this.driving);
-    people.tick(this.driving ? car.position : player.feet);
-    this.crowd.tick(this.driving ? car.position : player.feet);
+    this.meet();
+    const street = { world, cars: this.cars, player, onFoot: !this.driving };
+    people.tick(street);
+    this.crowd.tick(street);
+    this.throwPunches();
+    this.runDown();
     this.police.tick(this.driving ? car.position : player.feet);
-    this.ticks++;
-    if (this.driving && car.velocity.length() > 4) this.runDown();
     if (!this.driving && player.posture !== 'down' && player.posture !== 'out') {
       const runner = traffic.hitting(player);
       if (runner) {
@@ -217,26 +231,99 @@ export class Simulation {
     car.read();
     props.read();
     traffic.read();
+    const worst = Math.max(0, ...car.impacts.map((i) => i.strength), ...traffic.crashes.map((c) => c.strength));
+    if (worst > 5) this.alarm('crash', (traffic.crashes[0]?.point ?? car.position).clone());
   }
 
-  /** The player's car runs over someone on the sidewalk. Each person counts once every few seconds. */
+  /** Lets everyone within sight or earshot know that something happened. Gunshots will come through here too. */
+  alarm(kind: Alarm['kind'], at: Vector3): void {
+    for (const p of this.everyone) p.notice({ kind, at });
+  }
+
+  /** People don't walk through each other. Those who are walked into notice. */
+  private meet(): void {
+    const { player } = this;
+    const close = RADIUS * 2 + 0.02;
+    const up = this.everyone.filter((p) => p.active && p.body.posture === 'up');
+    const apart = (a: Player, b: Player, share: number): boolean => {
+      const x = b.feet.x - a.feet.x;
+      const z = b.feet.z - a.feet.z;
+      const far = Math.hypot(x, z);
+      if (far >= close || Math.abs(a.feet.y - b.feet.y) > 1.2) return false;
+      const [dx, dz] = far > 0.01 ? [x / far, z / far] : [1, 0];
+      const push = (close - far) * 0.6;
+      a.shove.x -= dx * push * (1 - share);
+      a.shove.z -= dz * push * (1 - share);
+      b.shove.x += dx * push * share;
+      b.shove.z += dz * push * share;
+      return true;
+    };
+    for (let i = 0; i < up.length; i++) {
+      for (let j = i + 1; j < up.length; j++) apart(up[i]!.body, up[j]!.body, 0.5);
+      const p = up[i]!;
+      if (this.driving || player.posture !== 'up') continue;
+      const speed = player.closing(p.body.feet);
+      if (apart(player, p.body, 0.7) && speed > 1.2) p.bumped(player, speed);
+    }
+  }
+
+  private throwPunches(): void {
+    const { player } = this;
+    this.punches.length = 0;
+    this.sinceAssault += TICK;
+    const bodies = this.everyone.filter((p) => p.active).map((p) => p.body);
+    if (!this.driving && player.landing) {
+      const hit = inReach(player, bodies);
+      const target = hit && this.everyone.find((p) => p.body === hit);
+      if (target) {
+        this.land(player, hit);
+        target.punched(player, FIST);
+        this.alarm('brawl', hit.feet.clone());
+        const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS);
+        if (seen && this.sinceAssault > 12) {
+          this.sinceAssault = 0;
+          this.police.report();
+        }
+      }
+    }
+    for (const p of this.everyone) {
+      if (!p.active || !p.body.landing || !p.foe) continue;
+      if (this.driving && p.foe === player) continue;
+      if (inReach(p.body, [p.foe]) !== p.foe) continue;
+      this.land(p.body, p.foe);
+      const push = p.foe.feet.clone().sub(p.body.feet).setY(0).normalize();
+      if (p.foe.health <= STRANGER_FIST) p.foe.knockDown(push.multiplyScalar(2.4).setY(1.8), 1);
+      else p.foe.stagger(push.multiplyScalar(1.5), STRANGER_FIST);
+      if (p.foe === player) this.theft = null;
+    }
+  }
+
+  private land(from: Player, on: Player): void {
+    const at = from.feet.clone().lerp(on.feet, 0.7);
+    at.y += 1.45;
+    this.punches.push({ at, on });
+  }
+
+  /** Cars run people over. If it was the player at the wheel, that is a crime. */
   private runDown(): void {
-    for (const p of this.crowd.all) {
+    const { car, traffic, driving } = this;
+    for (const p of this.everyone) {
       const { body } = p;
-      if (!p.active || body.posture !== 'up') continue;
-      if (!runsInto(this.car, this.car.position.y - RIDE, body.feet)) continue;
-      const last = this.hitAt.get(p);
-      if (last !== undefined && this.ticks - last < 300) continue;
-      this.hitAt.set(p, this.ticks);
-      body.struck(this.car.velocity);
+      if (!p.active || body.posture === 'down' || body.posture === 'out') continue;
+      const mine = runsInto(car, car.position.y - RIDE, body.feet);
+      const by = mine ? car : traffic.hitting(body);
+      if (!by) continue;
       this.spills.push({ at: body.feet.clone(), size: 1.1 });
-      this.police.report();
+      body.struck(by.velocity);
+      p.toppled(by.position);
+      this.alarm('crash', body.feet.clone());
+      if (mine && driving) this.police.report();
     }
   }
 
   /** Throws and hurts everything near a car that blew up. */
   private explode(source: Car | TrafficCar): void {
-    const { player, car, traffic, props, people } = this;
+    const { player, car, traffic, props } = this;
     const at = source.position.clone();
     if (source === car) at.y -= RIDE;
     this.blasts.push({ at, ride: source.ride });
@@ -267,7 +354,8 @@ export class Simulation {
       if (force > 0) c.blast(this.push, force * 0.75);
     }
     props.blast(at, BLAST);
-    const everyone = [...people.all, ...this.crowd.all].filter((p) => p.active).map((p) => p.body);
+    this.alarm('blast', at);
+    const everyone = this.everyone.filter((p) => p.active).map((p) => p.body);
     if (!this.driving) everyone.push(player);
     for (const p of everyone) {
       if (p.posture === 'down' || p.posture === 'out') continue;
