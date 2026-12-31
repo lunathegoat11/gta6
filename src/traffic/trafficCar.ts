@@ -37,6 +37,9 @@ const NORMAL = 0.22;
 const SHARP = 0.75;
 const SQUEEZE = 2.5; // at walking pace, wheels turned all the way
 
+const DRIVE_GAIN = 0.5; // share of the gap to the wanted speed closed each physics tick
+const SLIDE_GRIP = 0.3; // share of sideways speed removed each physics tick
+
 const SAMPLES = 40;
 const STRIDE = 1.5;
 const path = { x: new Float32Array(SAMPLES), z: new Float32Array(SAMPLES), dx: new Float32Array(SAMPLES), dz: new Float32Array(SAMPLES) };
@@ -515,7 +518,7 @@ export class TrafficCar {
     this.sent.x += this.forward.z * spin * AXLE;
     this.sent.z -= this.forward.x * spin * AXLE;
     this.sent.y = Math.min(0.5, this.velocity.y);
-    this.body.setLinvel(this.sent, true);
+    this.drive();
     const tilt = this.body.angvel();
     this.body.setAngvel({ x: tilt.x, y: spin, z: tilt.z }, true);
   }
@@ -601,6 +604,25 @@ export class TrafficCar {
     this.track = this.route.shift()!;
     if (this.dodge !== 0 && this.track.kind === 'lane') this.dodge = 0;
     this.enter();
+  }
+
+  /**
+   * Pushes the car toward its speed along its nose and slows its slide sideways. It never sets the velocity
+   * outright, so a crash or a car in the way still pushes back through the physics.
+   */
+  private drive(): void {
+    const v = this.body.linvel();
+    const m = this.body.mass();
+    let fx = this.forward.x;
+    let fz = this.forward.z;
+    const len = Math.hypot(fx, fz) || 1;
+    fx /= len;
+    fz /= len;
+    const along = v.x * fx + v.z * fz;
+    const sideX = v.x - fx * along;
+    const sideZ = v.z - fz * along;
+    const push = (this.speed - along) * m * DRIVE_GAIN;
+    this.body.applyImpulse({ x: fx * push - sideX * m * SLIDE_GRIP, y: 0, z: fz * push - sideZ * m * SLIDE_GRIP }, true);
   }
 
   private copyBody(): void {
