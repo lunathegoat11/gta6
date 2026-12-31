@@ -233,6 +233,13 @@ export class Sound {
     for (let i = 0; i < times; i++) this.burst(i * 0.16, 0.025, 5200 - i * 1400, 2400, 0.22, 0.1, 'bandpass');
   }
 
+  /** The world stops: a low note that sinks, for a death. */
+  toll(): void {
+    this.thump(0, 92, 31, 3.2, 0.9);
+    this.thump(0.02, 138, 46, 2.2, 0.35);
+    this.burst(0, 1.8, 900, 70, 0.35, 0);
+  }
+
   /** Money changes hands. */
   till(): void {
     for (const [i, f] of [1568, 2093, 3136].entries()) this.thump(0.04 + i * 0.07, f, f * 0.995, 0.35, 0.09);

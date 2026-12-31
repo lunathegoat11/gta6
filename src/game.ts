@@ -33,7 +33,8 @@ import { CarModel } from './vehicle/carModel';
 import { SkidMarks } from './vehicle/skidMarks';
 import { createBlock } from './world/block';
 import { loadLook } from './world/look';
-import { SOLID } from './world/solids';
+import { IRREDEEMABLE } from './player/reputation';
+import { SOLID, THIN } from './world/solids';
 import { Sunlight } from './world/sunlight';
 
 const SEED = 1987;
@@ -156,6 +157,28 @@ export async function startGame(root: HTMLElement): Promise<void> {
     return far > 150 || inView.z > 1 || Math.abs(inView.x) > 1.15;
   };
   let unspent = 0;
+  const ground = new Vector3();
+  const spot = new Vector3();
+  const behind = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  /** For each body: whether it lies in a pool already, and where it last left a drop. */
+  const trails = new Map<Player, { pooled: boolean; from: Vector3 }>();
+  const trail = (who: Player) => {
+    let t = trails.get(who);
+    if (!t) trails.set(who, (t = { pooled: false, from: who.feet.clone() }));
+    if (who.posture === 'out') {
+      if (t.pooled) return;
+      t.pooled = true;
+      ground.set(who.feet.x, groundBelow(who.feet, 0.4), who.feet.z);
+      blood.pool(ground, Math.min(2.1, 1.1 + who.wounds.length * 0.16));
+      return;
+    }
+    t.pooled = false;
+    if (who.wounds.length === 0 || who.health > 0.75 || who.feet.distanceTo(t.from) < 0.35 + who.health * 1.1) return;
+    t.from.copy(who.feet);
+    ground.set(who.feet.x + (Math.random() - 0.5) * 0.3, groundBelow(who.feet, 0.4), who.feet.z + (Math.random() - 0.5) * 0.3);
+    blood.drip(ground, 1.6 - who.health);
+  };
+  let dying = 0;
   let sinceShadows = 0;
 
   const groundBelow = (at: Vector3, lift: number): number => {
@@ -278,6 +301,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (!flying && input.takePress('KeyT')) {
       sim.reset();
+      sim.reputation.reset();
       effects.stopWater();
     }
     const { driving } = sim;
@@ -291,7 +315,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
     readControls();
 
     // Physics always advances in equal ticks, whatever the frame rate.
-    unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : 1); // the world waits while one chooses
+    const dead = player.health <= 0 && !sim.driving;
+    if (dead && dying === 0) sound.toll();
+    dying = dead ? dying + dt : 0;
+    renderer.domElement.classList.toggle('dying', dead);
+    unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : dead && dying < 2.4 ? 0.28 : 1); // the world waits while one chooses
     while (unspent >= TICK) {
       sim.tick(command, pedals, trigger);
       trigger.fresh = false;
@@ -301,7 +329,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
         carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
-      for (const spill of sim.spills) blood.splat(spill.at, spill.size);
+      for (const { at, size, drag } of sim.spills) {
+        ground.copy(at).setY(groundBelow(at, 0.6));
+        if (drag) blood.streak(ground, drag, drag.length());
+        else blood.splat(ground, size);
+      }
+      for (const { at, way, amount } of sim.gore) {
+        effects.gore(at, way, amount, groundBelow(at, 0.2));
+        // What goes through someone ends on the wall behind them.
+        behind.origin = at;
+        behind.dir = way;
+        const wall = amount > 0.2 ? world.castRayAndGetNormal(behind, 1.5 + amount * 3, true, undefined, groups(0xffff, SOLID | THIN)) : null;
+        if (!wall) continue;
+        ground.copy(at).addScaledVector(way, wall.timeOfImpact);
+        spot.copy(wall.normal as Vector3);
+        if (Math.abs(spot.y) < 0.4) blood.wall(ground, spot, 0.45 + amount * 1.2);
+        else if (spot.y > 0.7) blood.splat(ground, amount * 0.8);
+      }
       for (const shot of sim.shots) {
         const mine = !sim.police.shots.includes(shot);
         gunfire.fire(shot);
@@ -315,7 +359,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
           }
         }
         if (shot.hit === 'player') {
-          blood.splat(player.feet, 0.45);
+          blood.splat(ground.copy(player.feet).setY(groundBelow(player.feet, 0.5)), 0.4);
+          player.wound(shot.to, 0.085);
           feel.hit(5);
         }
       }
@@ -408,7 +453,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const spread = arsenal.held ? (SPECS[arsenal.held].stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12) : 0;
     hud.setCrosshair(player.armed && !flying && !shop.open && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
     hud.setHealth(car.health, player.health);
-    hud.setOut(player.posture === 'out' && !sim.driving);
+    hud.setWasted(dead, sim.reputation.name, sim.reputation.kills, player.posture === 'out' && player.outFor > 3.7);
+    hud.setStanding(sim.reputation.name, sim.reputation.level === IRREDEEMABLE);
+    trail(player);
+    for (const { who } of others) if (who.active) trail(who.body);
+    blood.update(dt);
     hud.setWanted(sim.police.stars, sim.police.wanted.searching);
     hud.setBusted(sim.police.busted > 0);
     if (player.health < wasWell - 0.01) pain = Math.min(1, pain + 0.35 + (wasWell - player.health) * 2);

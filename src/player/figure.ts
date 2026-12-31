@@ -1,5 +1,5 @@
 import {
-  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
+  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
   type AnimationAction, type Bone, type Object3D,
 } from 'three';
 import type { Look } from '../people/looks';
@@ -8,6 +8,7 @@ import { holdUp } from './hold';
 import { HEIGHT, PUNCH, RUN_SPEED, type Player } from './player';
 import { BONES, clip, makeSkeleton, type ClipName } from './skeleton';
 import { LYING } from './tumble';
+import { clothes } from './wounds';
 
 const UP = new Vector3(0, 1, 0);
 
@@ -15,7 +16,6 @@ const UP = new Vector3(0, 1, 0);
 export const armory = new Map<Player['gun'], Object3D>();
 const HALF = HEIGHT / 2;
 const SCALE = 0.98; // the skeleton stands 1.82 m tall, people here 1.78
-const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 
 /*
  * Moments in the clips, in seconds, read off the clips themselves.
@@ -59,13 +59,14 @@ export class Figure {
   private middle = new Vector3();
   private reach = new Quaternion();
   private size: number;
+  private cloth = clothes();
   private guns = new Map<Player['gun'], Object3D>();
 
   constructor(look: Look) {
     this.size = SCALE * look.tall;
     const skeleton = makeSkeleton();
     this.bones = skeleton.bones;
-    this.model = new SkinnedMesh(outfit(look), cloth);
+    this.model = new SkinnedMesh(outfit(look), this.cloth.material);
     this.model.add(this.bones[0]!);
     this.model.bind(skeleton);
     this.model.boundingSphere = new Sphere(new Vector3(0, 0.95, 0), 1.7); // roomy, so it need not be worked out again
@@ -98,6 +99,7 @@ export class Figure {
   /** On their feet. at is the smoothed position between physics ticks; ground is the height below it. */
   update(player: Player, at: Vector3, ground: number, dt: number): void {
     this.turn(player.heading, dt);
+    this.bleed(player, dt);
     // Smooth curb steps on the ground, follow exactly in the air.
     this.drawnY = this.drawnY === null || !player.grounded ? at.y : MathUtils.damp(this.drawnY, at.y, 22, dt);
 
@@ -153,6 +155,7 @@ export class Figure {
 
   /** Tumbling, lying still, or getting up again. turn is how the body lies. */
   updateDown(player: Player, at: Vector3, turn: Quaternion, ground: number, dt: number): void {
+    this.bleed(player, dt);
     const rising = player.posture === 'rising';
     const up = MathUtils.smootherstep(rising ? player.rise : 0, 0.1, 0.95);
     if (!rising) {
@@ -176,6 +179,16 @@ export class Figure {
     this.speed = this.air = this.landed = 0;
     for (const model of this.guns.values()) model.visible = false;
     this.placeShadow(at, ground);
+  }
+
+  /** Wounds soak through the clothes, quickly at first. */
+  private bleed({ wounds }: Player, dt: number): void {
+    this.cloth.stains.forEach((s, i) => {
+      const w = wounds[i];
+      if (!w) return void (s.w = 0);
+      w.age += dt;
+      s.set(w.x, w.y, w.z, w.size * (0.35 + 0.65 * (1 - Math.exp(-w.age / 2.6))));
+    });
   }
 
   private turn(heading: number, dt: number): void {

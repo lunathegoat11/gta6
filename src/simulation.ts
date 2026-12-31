@@ -12,6 +12,7 @@ import { clearLine } from './police/officer';
 import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
 import type { Ride } from './vehicle/ride';
+import { Reputation } from './player/reputation';
 import { Arsenal, SPECS } from './weapons/arsenal';
 import { fly, type Shot } from './weapons/bullet';
 import type { ShopPlan } from './world/block';
@@ -56,6 +57,11 @@ export class Simulation {
   readonly punches: { at: Vector3; on: Player }[] = [];
   /** What the player carries. */
   readonly arsenal = new Arsenal();
+  readonly reputation = new Reputation();
+  /** Bits that fly this tick: from where, which way and how much. */
+  readonly gore: { at: Vector3; way: Vector3; amount: number }[] = [];
+  /** Cars the player shot at. If one blows up, what it does is on them. */
+  private riddled = new WeakSet<Ride>();
   /** Bullets fired this tick, by anyone. */
   readonly shots: Shot[] = [];
   /** The trigger was pulled on an empty magazine this tick. */
@@ -74,7 +80,8 @@ export class Simulation {
   /** Explosions this tick, at road level. */
   readonly blasts: { at: Vector3; ride: Ride }[] = [];
   /** Where blood goes on the ground this tick, and how big. */
-  readonly spills: { at: Vector3; size: number }[] = [];
+  /** Blood on the ground this tick. drag is set if they were dragged: which way and how far. */
+  readonly spills: { at: Vector3; size: number; drag?: Vector3 }[] = [];
   /** Velocity of a car that ran the player over this tick. */
   struckBy: Vector3 | null = null;
   /** The car the player is climbing into. */
@@ -159,6 +166,7 @@ export class Simulation {
     if (theft.time < (theft.occupied ? FULL_CAR : EMPTY_CAR)) return;
     this.theft = null;
     // The driver always tells. An empty car is only missed if someone saw it go.
+    this.reputation.did('theft');
     if (theft.occupied || this.witnessed(target.position)) this.police.report('theft', target.position, target.ride);
     this.swapWith(target);
     this.sitDown(pedals);
@@ -226,7 +234,8 @@ export class Simulation {
   tick(command: Command, pedals: Pedals, trigger: Trigger | null = null): void {
     const { player, car, props, traffic, people, world } = this;
     this.blasts.length = 0;
-    this.spills.length = 0;
+    this.spills.length = this.gore.length = 0;
+    this.reputation.tick();
     this.struckBy = null;
     if (this.police.busted > 0) player.tick(STILL);
     else if (this.theft) this.tickTheft(this.theft, pedals);
@@ -252,8 +261,7 @@ export class Simulation {
       if (runner) {
         this.theft = null;
         this.struckBy = runner.velocity.clone();
-        if (runner.velocity.length() > 6) this.spills.push({ at: player.feet.clone(), size: 0.9 });
-        player.struck(runner.velocity);
+        this.crushed(player, runner.velocity);
       }
     }
     if (car.exploded) this.explode(car);
@@ -338,25 +346,34 @@ export class Simulation {
       if (officer) {
         // Vests take a part of it.
         const hurt = head ? harm : harm * 0.65;
+        const alive = officer.body.health > 0;
         if (officer.body.posture !== 'out') {
           if (officer.body.health <= hurt) officer.body.knockDown(new Vector3(way.x * 2.2, 1.3, way.z * 2.2), 1);
           else if (officer.body.posture === 'up') officer.body.stagger(new Vector3(way.x, 0, way.z), hurt);
           else officer.body.hurt(hurt);
         }
+        if (alive && officer.body.health <= 0) this.reputation.did('killing an officer');
         shotOfficer = true;
       } else if (person) {
+        const alive = person.body.health > 0;
         person.shot(way, harm, player);
         shotSomeone = true;
+        if (alive && person.body.health <= 0) this.reputation.did('killing');
+        else if (alive && i === 0) this.reputation.did('shooting');
       } else if (thing !== undefined) {
         const car = [this.car, ...this.traffic.cars].find((c) => c.body.handle === thing);
         if (car) {
           shot.hit = 'car';
           car.ride.hurt(0.05 * spec.harm);
+          this.riddled.add(car.ride);
         }
       }
       if (body) {
         shot.hit = 'person';
-        if (i === 0 || this.luck.chance(0.3)) this.spills.push({ at: body.feet.clone(), size: 0.5 });
+        body.wound(shot.to, 0.055 + spec.harm * 0.13);
+        if (i === 0 || this.luck.chance(0.45)) this.spills.push({ at: body.feet.clone().addScaledVector(way, this.luck.range(0.2, 1.3)).setY(body.feet.y), size: 0.45 });
+        const close = spec.pellets > 1 && far < 7;
+        if (i === 0) this.gore.push({ at: shot.to.clone(), way: way.clone(), amount: head ? 1 : close ? 0.8 : 0.25 });
       }
       this.shots.push(shot);
     }
@@ -456,7 +473,10 @@ export class Simulation {
       const target = hit && this.everyone.find((p) => p.body === hit);
       if (target) {
         this.land(player, hit);
+        const alive = target.body.health > 0;
         target.punched(player, FIST);
+        this.reputation.did(alive && target.body.health <= 0 ? 'killing' : 'assault');
+        if (target.body.health < 0.7) target.body.wound(hit.feet.clone().add(new Vector3(Math.sin(hit.heading), 16.3, Math.cos(hit.heading)).multiplyScalar(0.1)), 0.06);
         this.alarm('brawl', hit.feet.clone());
         const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS);
         if (seen && this.sinceAssault > 12) {
@@ -492,9 +512,10 @@ export class Simulation {
       const mine = runsInto(car, car.position.y - RIDE, body.feet);
       const by = mine ? car : traffic.hitting(body);
       if (!by) continue;
-      this.spills.push({ at: body.feet.clone(), size: 1.1 });
-      body.struck(by.velocity);
+      const alive = body.health > 0;
+      this.crushed(body, by.velocity);
       p.toppled(by.position);
+      if (mine && driving) this.reputation.did(alive && body.health <= 0 ? 'killing' : 'assault');
       this.alarm('crash', body.feet.clone());
       if (mine && driving) this.police.report('ran over', body.feet, car.ride);
     }
@@ -503,10 +524,24 @@ export class Simulation {
       const mine = runsInto(car, car.position.y - RIDE, body.feet);
       const by = mine ? car : traffic.hitting(body);
       if (!by) continue;
-      this.spills.push({ at: body.feet.clone(), size: 1.1 });
-      body.struck(by.velocity);
+      const alive = body.health > 0;
+      this.crushed(body, by.velocity);
+      if (mine && driving) this.reputation.did(alive && body.health <= 0 ? 'killing an officer' : 'assault');
       if (mine && driving) this.police.report('hit an officer', body.feet, car.ride);
     }
+  }
+
+  /** What a car does to someone. The faster, the worse. */
+  private crushed(body: Player, by: Vector3): void {
+    const speed = Math.hypot(by.x, by.z);
+    const way = by.clone().setY(0).normalize();
+    for (let i = 0; i < Math.min(5, speed / 3); i++) {
+      body.wound(body.feet.clone().add(new Vector3(this.luck.range(-0.3, 0.3), this.luck.range(0.4, 1.7), this.luck.range(-0.3, 0.3))), this.luck.range(0.06, 0.15));
+    }
+    this.spills.push({ at: body.feet.clone(), size: Math.min(1.3, 0.3 + speed * 0.07) });
+    if (speed > 9) this.spills.push({ at: body.feet.clone().addScaledVector(way, 2 + speed * 0.12), size: 1, drag: way.clone().multiplyScalar(Math.min(6, speed * 0.28)) });
+    if (speed > 7) this.gore.push({ at: body.feet.clone().setY(body.feet.y + 1), way, amount: Math.min(1, speed / 22) });
+    body.struck(by);
   }
 
   /** Someone on their feet with a clear view of a place. */
@@ -552,6 +587,7 @@ export class Simulation {
     const at = source.position.clone();
     if (source === car) at.y -= RIDE;
     this.blasts.push({ at, ride: source.ride });
+    const blame = source === car || this.riddled.has(source.ride);
     if (source === car && this.driving) {
       // Too late to get out.
       this.driving = false;
@@ -587,7 +623,14 @@ export class Simulation {
       const force = shove(p.feet, 12);
       if (force <= 0) continue;
       if (p === player) this.theft = null;
+      const alive = p.health > 0;
+      if (force > 0.35) {
+        for (let i = 0; i < 5; i++) p.wound(p.feet.clone().add(new Vector3(this.luck.range(-0.3, 0.3), this.luck.range(0.5, 1.7), this.luck.range(-0.3, 0.3))), this.luck.range(0.07, 0.16));
+        this.gore.push({ at: p.feet.clone().setY(p.feet.y + 1), way: this.push.clone().normalize(), amount: force });
+        this.spills.push({ at: p.feet.clone(), size: 0.6 + force });
+      }
       p.knockDown(this.push.clone().setY(2 + force * 5), force * 1.1);
+      if (alive && p.health <= 0 && p !== player && blame) this.reputation.did(this.police.officers.some((o) => o.body === p) ? 'killing an officer' : 'killing');
     }
   }
 }

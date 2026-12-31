@@ -152,7 +152,7 @@ describe('bailing out', () => {
     const player = await bail(34);
     expect(player.health).toBe(0);
     expect(player.posture).toBe('out');
-    for (let i = 0; i < 240; i++) player.tick(IDLE);
+    for (let i = 0; i < 330; i++) player.tick(IDLE);
     expect(player.posture).toBe('up');
     expect(player.health).toBe(1);
     expect(player.feet.distanceTo(new Vector3(62, 0.2, 25.4))).toBeLessThan(0.5);

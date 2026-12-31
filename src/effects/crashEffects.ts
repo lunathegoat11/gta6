@@ -21,7 +21,9 @@ const TRIM = new Color(0x24262a);
 const CHROME = new Color(0xb8bdc1);
 const PAPER = [new Color(0xe6e0cf), new Color(0xc7a67a), new Color(0x7f9aa8)];
 const JET_SECONDS = 25;
-const BLOOD = new Color(0x4c0508);
+const BLOOD = new Color(0x2a0203);
+const MIST = new Color(0x3a0305);
+const FLESH = new Color(0x4a0d0b);
 const BRASS = new Color(0xc79a3c);
 const STILL = new Vector3();
 
@@ -46,7 +48,7 @@ export class CrashEffects {
   private due = new WeakMap<Ride, { smoke: number; fire: number }>();
   private paint = new Color();
   private sparks = new Particles('spark', 520);
-  private debris = new Debris(170);
+  private debris = new Debris(300);
   private rnd = new Random(4242);
   private jets: { at: Vector3; left: number }[] = [];
   private jetDue = 0;
@@ -121,7 +123,8 @@ export class CrashEffects {
     this.spin.set(rnd.range(-20, 20), rnd.range(-20, 20), 0);
     if (!pellet) this.debris.throw(from, this.v.set(-way.z * 1.7, 1.9, way.x * 1.7), this.spin, 0.045, 0.016, 0.016, BRASS, ground, 6);
     if (hit === 'player' || hit === 'person') {
-      for (let i = 0; i < 9; i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.035, ground, 5);
+      for (let i = 0; i < (pellet ? 3 : 7); i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.03, ground, 5);
+      this.mist(to, way, pellet ? 2 : 6, ground);
       return;
     }
     if (!normal) return;
@@ -129,6 +132,30 @@ export class CrashEffects {
     if (hit === 'car') return;
     for (let i = 0; i < 4; i++) this.puff(to, normal, 1.7, { ground, life: 0.5 + i * 0.12, size: 0.07, grow: 0.5, color: DUST, alpha: 0.42, lift: 0.15 });
     for (let i = 0; i < 4; i++) this.bit(to, normal, STILL, 2.4, DUST, 0.04, ground, 4);
+  }
+
+  /** A red cloud that hangs for a moment where a bullet went through. */
+  private mist(at: Vector3, way: Vector3, count: number, ground: number): void {
+    for (let i = 0; i < count; i++) {
+      this.scatter(way, 0.55).multiplyScalar(this.rnd.range(0.6, 3.4));
+      this.puffs.emit(at, {
+        velocity: this.v, ground, life: this.rnd.range(0.25, 0.6), drag: 5, lift: -2.5, size: 0.05, grow: this.rnd.range(0.18, 0.42), color: MIST, alpha: 0.5,
+      });
+    }
+  }
+
+  /** Worse than a wound: a head shot, a shotgun up close, a blast or a car at speed. amount is 0 to 1. */
+  gore(at: Vector3, way: Vector3, amount: number, ground: number): void {
+    const { rnd } = this;
+    this.mist(at, way, 4 + Math.round(amount * 12), ground);
+    if (amount < 0.5) return;
+    for (let i = 0; i < amount * 26; i++) this.bit(at, way, STILL, 2 + amount * 3.5, rnd.chance(0.8) ? BLOOD : FLESH, rnd.range(0.012, 0.045), ground, 22);
+    // Heavy drops that fall in an arc.
+    for (let i = 0; i < amount * 22; i++) {
+      this.scatter(way, 0.8).multiplyScalar(rnd.range(1.5, 5));
+      this.v.y += rnd.range(0.5, 2.5);
+      this.puffs.emit(at, { velocity: this.v, ground, life: rnd.range(0.4, 0.8), drag: 0.6, lift: -15, size: 0.035, grow: 0.06, color: MIST, alpha: 0.95 });
+    }
   }
 
   /** A fist lands: a small puff and a few drops. */

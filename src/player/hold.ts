@@ -22,7 +22,7 @@ interface Hold {
 const HOLDS: Record<Player['gun'], Hold> = {
   pistol: { grip: [-0.04, 0.06, 0.47], other: [0.035, -0.035, -0.01], turn: 0, under: false },
   smg: { grip: [-0.11, 0, 0.32], other: [0.01, 0.005, 0.25], turn: -0.5, under: true },
-  shotgun: { grip: [-0.11, 0, 0.32], other: [0.01, -0.01, 0.31], turn: -0.6, under: true },
+  shotgun: { grip: [-0.12, -0.015, 0.41], other: [0.01, -0.01, 0.25], turn: -0.6, under: true },
   rifle: { grip: [-0.11, 0, 0.32], other: [0.01, 0.015, 0.28], turn: -0.55, under: true },
 };
 const PALM = 0.085; // from the wrist to the middle of the palm

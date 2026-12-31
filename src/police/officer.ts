@@ -62,6 +62,7 @@ export class Officer {
     this.face = this.number;
     this.sees = false;
     this.body.health = 1;
+    this.body.wounds.length = 0;
     this.body.aiming = 0;
     this.body.placeAt(at);
     this.body.heading = Math.atan2(at.x - car.position.x, at.z - car.position.z);

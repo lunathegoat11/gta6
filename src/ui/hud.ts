@@ -39,8 +39,11 @@ export function addHud(root: HTMLElement) {
   let shownPain = 0;
   const busted = add('busted');
   busted.innerHTML = '<b>Busted</b><span>You walk free a few hours later</span>';
+  const wasted = add('wasted');
+  wasted.setAttribute('role', 'alert');
+  wasted.innerHTML = '<b>Wasted</b><p></p><span></span>';
   const blackout = add('blackout');
-  blackout.textContent = 'Out cold';
+  const standing = add('standing');
   speed.innerHTML = '<b>0</b> mph<div class="health" role="meter" aria-label="Car condition" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
   speed.hidden = prompt.hidden = warning.hidden = true;
   const digits = speed.querySelector('b')!;
@@ -120,9 +123,23 @@ export function addHud(root: HTMLElement) {
       if (wanted.textContent !== text) wanted.textContent = text;
       if (wanted.hidden !== !text) wanted.hidden = !text;
     },
-    /** Fades to black while the player is unconscious. */
-    setOut(out: boolean): void {
-      blackout.classList.toggle('on', out);
+    /** Dead: the big word, what people will remember them as, and black at the very end. */
+    setWasted(on: boolean, standing = '', kills = 0, dark = false): void {
+      blackout.classList.toggle('on', on && dark);
+      if (wasted.classList.contains('on') === on) return;
+      wasted.classList.toggle('on', on);
+      if (!on) return;
+      wasted.querySelector('p')!.textContent = standing;
+      wasted.querySelector('span')!.textContent = kills === 0 ? 'You killed nobody' : kills === 1 ? 'You killed one person' : `You killed ${kills} people`;
+      wasted.classList.toggle('worst', standing === 'Irredeemable');
+    },
+    /** What people think of the player. Shown under the money, and it says so when it changes. */
+    setStanding(name: string, worst: boolean): void {
+      if (standing.textContent === name) return;
+      const first = standing.textContent === '';
+      standing.textContent = name;
+      standing.classList.toggle('worst', worst);
+      if (!first) standing.animate([{ transform: 'scale(1.7)', opacity: 0.2 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.2,.9,.3,1)' });
     },
     /** Money, and what is in the gun: null when unarmed. */
     setPocket(money: number, rounds: { loaded: number; spare: number } | null, reloading: boolean): void {

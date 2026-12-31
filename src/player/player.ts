@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { MOST, woundAt, type Wound } from './wounds';
 import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
 import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
@@ -22,7 +23,7 @@ const SAFE_JUMP = 3; // leaving a car slower than this does no harm, metres per 
 const ROAD_RASH = 0.0013; // health lost per (m/s)² above that: 20 mph costs 5%, 40 about 30%, 70 knocks you out
 const RUN_OVER = 0.0024; // the same for being hit by a car: 20 mph costs 20%, 40 most of it
 const RISE_TIME = 0.8;
-const OUT_TIME = 3.4;
+const OUT_TIME = 4.8;
 const REST = 6; // seconds without harm before health starts to come back
 const HEAL = 0.05; // per second
 
@@ -99,7 +100,10 @@ export class Player {
   readonly previousRotation = new Quaternion();
   readonly tumble: Tumble;
   private sinceHurt = REST;
-  private outFor = 0;
+  /** Seconds since they stopped moving for good. */
+  outFor = 0;
+  /** Where they bleed. Newest last. */
+  readonly wounds: Wound[] = [];
   private sinceGround = 1;
   private jumpWanted = 0;
   private body: RAPIER.RigidBody;
@@ -208,10 +212,20 @@ export class Player {
     this.sinceHurt = 0;
   }
 
+  /** Bleeds from a place in the world, size in metres. */
+  wound(at: Vector3, size: number): void {
+    const [x, z] = [at.x - this.feet.x, at.z - this.feet.z];
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const up = this.posture === 'up' ? at.y - this.feet.y : 1.15;
+    this.wounds.push(woundAt(new Vector3(x * cos - z * sin, up, x * sin + z * cos), size));
+    if (this.wounds.length > MOST) this.wounds.shift();
+  }
+
   /** Slow recovery. Call every tick, driving or not. */
   recover(): void {
     this.sinceHurt += TICK;
     if (this.sinceHurt > REST && this.posture !== 'out') this.health = Math.min(1, this.health + HEAL * TICK);
+    if (this.health >= 1 && this.wounds.length > 0) this.wounds.length = 0;
   }
 
   /** Feet stand for the lowest point while lying down. */
@@ -317,6 +331,7 @@ export class Player {
       if (this.outFor < OUT_TIME) return;
       this.placeAt(this.spawn);
       this.health = 1;
+      this.wounds.length = 0;
       return;
     }
     if (this.posture === 'rising') {

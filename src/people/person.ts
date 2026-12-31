@@ -89,6 +89,7 @@ export class Person {
     this.sinceBump = 10;
     this.foe = null;
     this.body.health = 1;
+    this.body.wounds.length = 0;
     this.body.placeAt(feet);
     this.become('walk', 0);
   }
