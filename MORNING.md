@@ -6,7 +6,7 @@ Overnight build of Crosstown, working in small steps with one commit per step. N
 
 1. **18+ warning screen.** Works. Shown on every visit; Enter is the only way in.
 2. **City block.** Works. One block, sidewalks, shops, litter bins, parked cars, traffic lights.
-3. **Walking character with a follow camera.** Works. The player is now a Mixamo rig (X Bot) with a walk and an idle clip. If the files fail to load, the old drawn figure stays. Crowd people still use the drawn figure.
+3. **Walking character with a follow camera.** Works. The player is a Mixamo rig (X Bot) with idle, walk, run and falling clips, tinted in the green coat and dark trousers from their look. If the files fail to load, the old drawn figure stays.
 4. **Driving with Rapier.** Works. Handbrake, skids, drifting, crashes, dents, fire, and carjacking from the earlier steps.
 5. **Pedestrians who flee and dodge.** Done (commit "Pedestrians: a crowd walks..."). Ten people walk the sidewalks, step out of the way of cars coming toward them, and run from fast traffic. Checked in a browser: a walker ran about 45 m from a car driving at them.
 6. **Police chase.** In progress. Crimes (stealing a car, running someone down) raise a 1 to 3 star wanted level shown top right. Police cars take the nearest traffic cars, repaint them navy, and drive at you. Stars drop away after 30 s with no new crime. Verified in a browser: two police cars took up the chase and closed in on the player, and when the stars cleared they stopped.
@@ -15,7 +15,10 @@ Overnight build of Crosstown, working in small steps with one commit per step. N
 
 ## What is broken or missing
 
-- **The Mixamo character is Mixamo's default red X Bot.** It is a placeholder body with no clothes, the crowd still uses the drawn figures, and there are no running, jumping or knocked-out clips yet. Knocked out is a lying pose from the drawn figure's logic, not a clip. I also did not check the facing against the walk direction in a browser.
+- **Crowd and people who leave cars.** Within 10 m of the camera they are rigged X Bot bodies tinted by their look. Farther off they are the drawn figure. Each rigged body is about 49k triangles, so the distance cut-off keeps the scene near the 500k budget. Check the triangle count in a busy street.
+- **The character is Mixamo's default X Bot,** tinted, not a real outfit. The body takes the coat colour and the joints take the trouser colour, so there is no collar, hair or shoes.
+- **Jumping** uses the falling clip while airborne. There is no take-off clip yet. Knocked out is a lying pose from the old figure's logic, not a Mixamo clip.
+- **Facing** was checked only in standing and walking screenshots, not against every direction.
 - Police cars have no siren or light bar. They are just navy. Police on foot do not exist yet.
 - The police cars drive straight at you and do not turn into streets; a wall or building can hold them up.
 - The frame rate in this sandbox is software GL, so the FPS counter here means nothing. Check FPS on the MacBook Air yourself.
