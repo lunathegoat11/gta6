@@ -9,16 +9,17 @@ import { Input } from './core/input';
 import { TICK, createWorld, groups } from './core/physics';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
-import { Player, type Command } from './player/player';
+import { PLAYER_LOOK, strangerLook } from './people/looks';
+import type { Command, Player } from './player/player';
+import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
-import { Traffic } from './traffic/traffic';
 import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
-import { Car, ROLLING, type Pedals } from './vehicle/car';
+import { RIDE, type Pedals } from './vehicle/car';
+import { Garage, streetReflection } from './vehicle/carBody';
 import { CarModel } from './vehicle/carModel';
 import { SkidMarks } from './vehicle/skidMarks';
 import { createBlock } from './world/block';
-import { Props } from './world/props';
 import { SOLID } from './world/solids';
 
 const SEED = 1987;
@@ -26,8 +27,7 @@ const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fi
 const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
-const DOOR_REACH = 1.9; // how close to the car's side you must be to get in
-const EXIT_SPEED = 3; // faster than this, getting out means bailing out
+const STOPPED = 3; // metres per second
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
 
 export async function startGame(root: HTMLElement): Promise<void> {
@@ -54,18 +54,19 @@ export async function startGame(root: HTMLElement): Promise<void> {
   scene.add(sun, block.group);
 
   const world = await createWorld(block.solids);
-  const props = new Props(world, block.props, block.looseMeshes);
-  const player = new Player(world, SPAWN);
-  const figure = new Figure(FACING_WEST + Math.PI);
-  const car = new Car(world, CAR_SPAWN.x, CAR_SPAWN.z, CAR_SPAWN.heading);
-  const traffic = new Traffic(world, player, car, props);
-  const trafficModel = new TrafficModel(traffic.cars);
+  const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
+  const { props, player, car, traffic, people } = sim;
+  const garage = new Garage(streetReflection(renderer));
+  const figure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
+  /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
+  const crowd = people.all.map(() => new Map<object, Figure>());
+  const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
-  const carModel = new CarModel();
+  const carModel = new CarModel(garage);
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
-  scene.add(figure.root, figure.shadow, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group);
+  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group);
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 500);
   root.replaceChildren(renderer.domElement);
@@ -76,7 +77,6 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const counter = new FpsCounter(root, renderer);
   const hud = addHud(root);
   let flying = false;
-  let driving = false;
 
   const resize = () => {
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
@@ -93,9 +93,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const drawnTurn = new Quaternion();
   const carAt = new Vector3();
   const carTurn = new Quaternion();
-  const offset = new Vector3();
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const nose = new Vector3();
+  const middle = new Vector3();
   let unspent = 0;
   let sinceShadows = 0;
 
@@ -105,37 +105,20 @@ export async function startGame(root: HTMLElement): Promise<void> {
     return hit ? at.y + lift - hit.timeOfImpact : at.y;
   };
 
-  /** Distance from the player's feet to the car's body, ignoring height. */
-  const distanceToCar = (): number => {
-    offset.copy(player.feet).sub(car.position).applyQuaternion(carTurn.copy(car.rotation).invert());
-    return Math.hypot(Math.max(0, Math.abs(offset.x) - 0.9), Math.max(0, Math.abs(offset.z) - 2.15));
-  };
-
-  const getIn = () => {
-    driving = true;
-    player.hide();
-    car.driver = pedals;
-    chase.start(car);
-    hud.setMode('drive');
+  /** Changes of seat can come from the player or from an explosion, so views follow what the simulation says. */
+  let wasDriving = false;
+  const followSeat = () => {
+    if (sim.driving === wasDriving) return;
+    wasDriving = sim.driving;
+    if (sim.driving) chase.start(car);
+    else follow.reset(car.heading + Math.PI);
+    if (!flying) hud.setMode(sim.driving ? 'drive' : 'walk');
   };
 
   const getOut = () => {
-    const spot = car.findExit(player.shape, player.centreHeight);
-    if (!spot) return hud.flash('No room to get out here');
-    driving = false;
-    if (car.velocity.length() > EXIT_SPEED) {
-      // Thrown clear to the side; the car rolls on without a driver.
-      car.driver = ROLLING;
-      const jump = offset.copy(spot).sub(car.position).setY(0).normalize().multiplyScalar(2.6);
-      jump.addScaledVector(car.velocity, 0.92).setY(Math.max(1.6, car.velocity.y));
-      player.bailOut(spot, jump);
-      feel.hit(3 + car.velocity.length() * 0.25);
-    } else {
-      car.driver = null;
-      player.placeAt(spot);
-    }
-    follow.reset(car.heading + Math.PI);
-    hud.setMode('walk');
+    const how = sim.leave();
+    if (how === 'blocked') hud.flash('No room to get out here');
+    if (how === 'bailed') feel.hit(3 + car.velocity.length() * 0.25);
   };
 
   const readControls = () => {
@@ -145,124 +128,136 @@ export async function startGame(root: HTMLElement): Promise<void> {
     pedals.steer = active ? -right : 0;
     pedals.handbrake = active && input.down('Space');
 
-    const scale = active && !driving ? 1 / Math.max(1, Math.hypot(right, forward)) : 0;
+    const scale = active && !sim.driving ? 1 / Math.max(1, Math.hypot(right, forward)) : 0;
     const sin = Math.sin(follow.yaw);
     const cos = Math.cos(follow.yaw);
     command.x = (right * cos - forward * sin) * scale;
     command.z = (-right * sin - forward * cos) * scale;
     command.run = input.fast;
-    if (active && !driving && input.takePress('Space')) player.jump();
+    if (active && !sim.driving && input.takePress('Space')) player.jump();
+  };
+
+  const drawPerson = (f: Figure, who: Player, blend: number, dt: number) => {
+    drawn.lerpVectors(who.previous, who.feet, blend);
+    if (who.posture === 'up') return f.update(who, drawn, groundBelow(drawn, 0.5), dt);
+    drawnTurn.slerpQuaternions(who.previousRotation, who.rotation, blend);
+    f.updateDown(who, drawn, drawnTurn, groundBelow(drawn, 0.5), dt);
   };
 
   const update = (dt: number) => {
     if (input.takePress('KeyH')) hud.toggleHelp();
     if (input.takePress('KeyF')) {
       flying = !flying;
-      hud.setMode(flying ? 'fly' : driving ? 'drive' : 'walk');
+      hud.setMode(flying ? 'fly' : sim.driving ? 'drive' : 'walk');
       if (flying) fly.start();
     }
-    const nearCar = !driving && player.posture === 'up' && distanceToCar() < DOOR_REACH && Math.abs(player.feet.y - car.position.y) < 1.6;
+    const near = sim.carInReach();
     if (!flying && input.takePress('KeyE')) {
-      if (driving) getOut();
-      else if (nearCar) getIn();
+      if (sim.driving) getOut();
+      else sim.enter(pedals);
     }
-    if (!flying && driving && input.takePress('KeyR')) {
-      if (car.velocity.length() < EXIT_SPEED) {
-        car.setUpright();
-        carModel.repair();
-      } else hud.flash('Stop first to repair the car');
+    if (!flying && sim.driving && input.takePress('KeyR')) {
+      if (car.ride.burning || car.ride.burnt) hud.flash('Too late to repair this one');
+      else if (car.velocity.length() < STOPPED) car.setUpright();
+      else hud.flash('Stop first to repair the car');
     }
     if (!flying && input.takePress('KeyT')) {
-      // On foot, the car comes back to the curb too, unless the player is standing there.
-      if (!driving && Math.hypot(player.feet.x - CAR_SPAWN.x, player.feet.z - CAR_SPAWN.z) > 3) {
-        car.driver = null;
-        car.placeAt(CAR_SPAWN.x, 1, CAR_SPAWN.z, CAR_SPAWN.heading);
-        carModel.repair();
-      }
-      traffic.reset();
-      props.reset(driving ? [car.position] : [car.position, player.feet]);
+      sim.reset();
       effects.stopWater();
     }
-    const stuck = driving && car.upsideDown && car.velocity.length() < EXIT_SPEED;
-    hud.setPrompt(flying ? '' : nearCar ? 'E  Get in' : stuck ? 'R  Flip the car back' : '');
+    const { driving } = sim;
+    const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
+    const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
+    hud.setPrompt(flying ? '' : door ? door : stuck ? 'R  Flip the car back' : '');
+    hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     if (!flying && !driving) follow.turn(input);
     readControls();
 
     // Physics always advances in equal ticks, whatever the frame rate.
     unspent += dt * feel.timeScale(dt);
     while (unspent >= TICK) {
-      if (!driving) player.tick(command);
-      player.recover();
-      if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
-      car.tick();
-      props.tick(car);
-      traffic.tick(driving);
-      const runner = driving || player.posture === 'down' || player.posture === 'out' ? null : traffic.hitting(player);
-      if (runner) {
-        player.struck(runner.velocity);
-        feel.hit(4 + runner.velocity.length() * 0.5);
+      sim.tick(command, pedals);
+      if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
+      for (const { at, ride } of sim.blasts) {
+        effects.explode(at, ride.color, groundBelow(at, 0.5));
+        feel.hit(20 * Math.max(0, 1 - at.distanceTo(camera.position) / 70));
       }
-      world.step();
-      car.read();
-      props.read();
-      traffic.read();
       if (player.posture === 'down' && player.tumble.velocity.length() > 3 && player.tumble.velocity.y < 1) {
         effects.slide(player.feet, player.tumble.velocity);
       }
       skidMarks.record(car);
       for (const knock of props.knocks) {
         effects.knock(knock, car);
-        if (driving) feel.hit(knock.feel);
+        if (sim.driving) feel.hit(knock.feel);
       }
       for (const impact of car.impacts) {
-        effects.hit(impact, car, groundBelow(impact.point, 0.1));
+        effects.hit(impact, car.velocity, car.ride.color, groundBelow(impact.point, 0.1));
         carModel.crumple(impact, car);
-        if (driving) feel.hit(impact.strength);
+        if (sim.driving) feel.hit(impact.strength);
       }
       for (const crash of traffic.crashes) {
+        trafficModel.crumple(crash);
         // The player's own crashes already have effects.
         if (crash.point.distanceTo(car.position) < 5 && car.impacts.length > 0) continue;
-        effects.hit(crash, crash, groundBelow(crash.point, 0.1));
+        effects.hit(crash, crash.velocity, crash.car.ride.color, groundBelow(crash.point, 0.1));
       }
       unspent -= TICK;
     }
+    followSeat();
     const blend = unspent / TICK;
     carAt.lerpVectors(car.previousPosition, car.position, blend);
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
-    trafficModel.update(blend, dt);
+    trafficModel.update(blend, camera.position, dt);
     signalLights.update();
     traffic.tidy(camera, dt);
+    people.tidy(camera);
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
-    effects.update(car, nose.set(0, 0.3, 1.5).applyQuaternion(carTurn).add(carAt), road, dt);
+    middle.set(0, -0.1, 0).applyQuaternion(carTurn).add(carAt);
+    effects.burn(car.ride, nose.set(0, 0.25, car.halfLength - 0.7).applyQuaternion(carTurn).add(carAt), middle, car.velocity, road, camera.position, dt);
+    for (const c of traffic.cars) {
+      if (c.health > 0.6 && !c.ride.burning) continue;
+      middle.set(0, 0.6, 0).applyQuaternion(c.rotation).add(c.position);
+      nose.set(0, RIDE + 0.25, c.halfLength - 0.7).applyQuaternion(c.rotation).add(c.position);
+      effects.burn(c.ride, nose, middle, c.velocity, 0, camera.position, dt);
+    }
+    effects.update(car, road, dt);
     if (props.shadowsStale && ++sinceShadows >= SHADOW_EVERY) {
       renderer.shadowMap.needsUpdate = true;
       props.shadowsStale = false;
       sinceShadows = 0;
     }
-    drawn.lerpVectors(player.previous, player.feet, blend);
-    if (!driving && player.posture === 'up') figure.update(player, drawn, groundBelow(drawn, 0.5), dt);
-    else if (!driving) {
-      drawnTurn.slerpQuaternions(player.previousRotation, player.rotation, blend);
-      figure.updateDown(player, drawn, drawnTurn, groundBelow(drawn, 0.5), dt);
-    }
-    figure.shadow.visible = !driving;
-    hud.setSpeed(driving ? car.speed : null);
+    if (!sim.driving) drawPerson(figure, player, blend, dt);
+    figure.shadow.visible = !sim.driving;
+    people.all.forEach((p, i) => {
+      const looks = crowd[i]!;
+      for (const f of looks.values()) f.root.visible = f.shadow.visible = false;
+      if (!p.active) return;
+      const look = strangerLook(p.face);
+      let f = looks.get(look);
+      if (!f) {
+        looks.set(look, (f = new Figure(0, look)));
+        scene.add(f.root, f.shadow);
+      }
+      f.root.visible = f.shadow.visible = true;
+      drawPerson(f, p.body, blend, dt);
+    });
+    hud.setSpeed(sim.driving ? car.speed : null);
     hud.setHealth(car.health, player.health);
-    hud.setOut(player.posture === 'out' && !driving);
+    hud.setOut(player.posture === 'out' && !sim.driving);
 
     let fov = 62;
     if (flying) {
       fly.update(input, dt);
-      figure.root.visible = !driving;
-    } else if (driving) {
+      figure.root.visible = !sim.driving;
+    } else if (sim.driving) {
       chase.follow(car, carAt, input, dt);
       figure.root.visible = false;
       fov = chase.fov;
     } else {
       // Pressed against a wall the camera ends up inside the head, so hide the body.
-      figure.root.visible = follow.follow(drawn, dt) > 0.7;
+      figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt) > 0.7;
     }
     if (!flying) {
       feel.apply(camera, dt);
@@ -275,7 +270,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { traffic, car, player, props, camera, scene, renderer, getIn, getOut } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   await renderer.compileAsync(scene, camera);

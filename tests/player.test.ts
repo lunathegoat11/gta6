@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { World } from '@dimforge/rapier3d-compat';
 import { createWorld } from '../src/core/physics';
 import { Player, RADIUS, RUN_SPEED, WALK_SPEED } from '../src/player/player';
+import { Traffic } from '../src/traffic/traffic';
+import { Car } from '../src/vehicle/car';
 import { layOutBlock } from '../src/world/block';
 import { Props } from '../src/world/props';
 import { Random } from '../src/world/random';
@@ -27,7 +29,9 @@ const spawn = (x: number, z: number) => {
 
 beforeEach(async () => {
   world = await createWorld(solids);
-  new Props(world, plan.props);
+  const props = new Props(world, plan.props);
+  const far = new Car(world, 150, 150, 0);
+  new Traffic(world, new Player(world, new Vector3(150, 0.2, 140)), far, props, 0, plan.parked);
 });
 
 describe('walking', () => {
@@ -94,7 +98,7 @@ describe('walking', () => {
   });
 
   it('can jump onto a parked car, but not walk onto one', () => {
-    const car = plan.props.find((p) => p.kind === 'car' && p.solids[0]!.w === 4.5 && p.z > 0)!;
+    const car = plan.parked.find((p) => p.z > 25)!;
     spawn(car.x + 1.6, car.z + 3); // level with the hood, clear of the cabin
     walk(1.5, 0, -1);
     expect(player.feet.y).toBeLessThan(0.1);

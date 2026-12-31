@@ -1,5 +1,7 @@
-import { Color, Group, Vector3 } from 'three';
+import { Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Vector3 } from 'three';
 import type { Car, Impact } from '../vehicle/car';
+import type { Ride } from '../vehicle/ride';
+import { scorch } from '../vehicle/shapes';
 import type { Knock } from '../world/props';
 import { Random } from '../world/random';
 import { Debris } from './debris';
@@ -12,7 +14,8 @@ const SMOKE = new Color(0x55565a);
 const SOOT = new Color(0x1c1b1c);
 const WATER = new Color(0xcfe4ee);
 const GLASS = new Color(0xa9c6d2);
-const RED_PAINT = new Color(0xb23a2e);
+const WHITE = new Color(1, 1, 1);
+const SCORCHES = 8; // burnt patches on the road before the oldest is reused
 const TRIM = new Color(0x24262a);
 const CHROME = new Color(0xb8bdc1);
 const PAPER = [new Color(0xe6e0cf), new Color(0xc7a67a), new Color(0x7f9aa8)];
@@ -21,12 +24,27 @@ const JET_SECONDS = 25;
 /** Everything a crash throws up: sparks, dust, bits of car, engine smoke, and water from hydrants. */
 export class CrashEffects {
   readonly group = new Group();
-  private puffs = new Particles('puff', 420);
-  private sparks = new Particles('spark', 420);
-  private debris = new Debris(110);
+  private puffs = new Particles('puff', 760);
+  private flames = new Particles('flame', 520);
+  private marks = new InstancedMesh(
+    new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map: scorch(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+    SCORCHES,
+  );
+  private nextMark = 0;
+  /** One light does for all fires; it goes to the nearest. Always there, so no material has to be rebuilt. */
+  private glow = new PointLight(0xff8a35, 0, 34, 1.6);
+  private flash = 0;
+  private flicker = 0;
+  private fireAt = new Vector3();
+  private fireNear = Infinity;
+  /** Fractions of a particle left over from the last frame. */
+  private due = new WeakMap<Ride, { smoke: number; fire: number }>();
+  private paint = new Color();
+  private sparks = new Particles('spark', 520);
+  private debris = new Debris(170);
   private rnd = new Random(4242);
   private jets: { at: Vector3; left: number }[] = [];
-  private smokeDue = 0;
   private jetDue = 0;
   private scrapeDue = 0;
   private v = new Vector3();
@@ -34,15 +52,20 @@ export class CrashEffects {
   private spin = new Vector3();
 
   constructor() {
-    this.group.add(this.puffs.mesh, this.sparks.mesh, this.debris.mesh);
+    const none = new Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < SCORCHES; i++) this.marks.setMatrixAt(i, none);
+    this.marks.frustumCulled = false;
+    this.marks.renderOrder = -1;
+    this.group.add(this.marks, this.glow, this.flames.mesh, this.puffs.mesh, this.sparks.mesh, this.debris.mesh);
   }
 
   /** The car hit something. ground is the road height there. */
-  hit(impact: Omit<Impact, 'spread'>, car: { velocity: Vector3 }, ground: number): void {
+  hit(impact: Omit<Impact, 'spread'>, velocity: Vector3, color: number, ground: number): void {
+    this.paint.set(color);
     const { point, direction, strength } = impact;
     const power = Math.min(1, strength / 22);
     const count = Math.round(4 + power * 46);
-    for (let i = 0; i < count; i++) this.spark(point, direction, car.velocity, 3 + strength * 0.45, ground);
+    for (let i = 0; i < count; i++) this.spark(point, direction, velocity, 3 + strength * 0.45, ground);
     if (strength < 3) return;
 
     for (let i = 0; i < 2 + power * 9; i++) {
@@ -52,8 +75,8 @@ export class CrashEffects {
     }
     // Glass and trim from about 20 mph up.
     for (let i = 0; i < (power - 0.25) * 42; i++) {
-      const color = this.rnd.pick([GLASS, GLASS, RED_PAINT, TRIM, CHROME]);
-      this.bit(point, direction, car.velocity, 2 + strength * 0.3, color, color === GLASS ? 0.06 : 0.13, ground, 9);
+      const color = this.rnd.pick([GLASS, GLASS, this.paint, TRIM, CHROME]);
+      this.bit(point, direction, velocity, 2 + strength * 0.3, color, color === GLASS ? 0.06 : 0.13, ground, 9);
     }
   }
 
@@ -96,36 +119,111 @@ export class CrashEffects {
     this.jets.length = 0;
   }
 
-  /** Once per drawn frame. nose is the middle of the hood in the world. */
-  update(car: Car, nose: Vector3, ground: number, dt: number): void {
+  /** Once per drawn frame, after burn() for every car. */
+  update(car: Car, ground: number, dt: number): void {
     this.scrapeDue += car.scrapeSpeed > 4 ? Math.min(160, car.scrapeSpeed * 7) * dt : 0;
     for (; this.scrapeDue >= 1; this.scrapeDue--) {
       this.v.copy(car.velocity).multiplyScalar(-0.15).setY(1);
       this.spark(car.scrapeAt, this.v, car.velocity, 2.5, ground);
     }
-    this.engineSmoke(car, nose, ground, dt);
     this.waterJets(dt);
-    this.puffs.update(dt);
-    this.sparks.update(dt);
+    this.flash *= Math.exp(-7 * dt);
+    this.flicker += dt;
+    const burning = this.fireNear < Infinity;
+    if (burning && this.flash < 60) this.glow.position.copy(this.fireAt).y += 1.6;
+    this.glow.intensity = this.flash + (burning ? 26 + 9 * Math.sin(this.flicker * 23) * Math.sin(this.flicker * 9.1) : 0);
+    this.fireNear = Infinity;
+    for (const p of [this.puffs, this.flames, this.sparks]) p.update(dt);
     this.debris.update(dt);
   }
 
-  /** Steam once the car is hurt, then grey smoke, then black. */
-  private engineSmoke(car: Car, nose: Vector3, ground: number, dt: number): void {
-    const hurt = 1 - car.health;
-    if (hurt < 0.4) return;
-    this.smokeDue += (4 + (hurt - 0.4) * 22) * dt;
-    for (; this.smokeDue >= 1; this.smokeDue--) {
-      const color = hurt < 0.6 ? STEAM : hurt < 0.85 ? SMOKE : SOOT;
-      this.v.set(this.rnd.range(-0.3, 0.3), this.rnd.range(1, 1.8), this.rnd.range(-0.3, 0.3)).addScaledVector(car.velocity, 0.45);
-      this.at.copy(nose);
-      this.at.x += this.rnd.range(-0.35, 0.35);
-      this.at.z += this.rnd.range(-0.35, 0.35);
+  /**
+   * Smoke and fire from one car: steam once it is hurt, then grey smoke, then black, then flames.
+   * nose is the middle of the hood, middle the middle of the car, both in the world.
+   */
+  burn(ride: Ride, nose: Vector3, middle: Vector3, velocity: Vector3, ground: number, eye: Vector3, dt: number): void {
+    const hurt = 1 - ride.health;
+    if (hurt < 0.4 && !ride.burning) return;
+    const far = middle.distanceTo(eye);
+    if (far > 160 || (ride.burnt && !ride.burning)) return;
+    let due = this.due.get(ride);
+    if (!due) this.due.set(ride, (due = { smoke: 0, fire: 0 }));
+    const { rnd } = this;
+    const big = ride.burnt ? Math.min(1, ride.fuse / 5) : 0;
+    due.smoke += (4 + (hurt - 0.4) * 16 + (ride.burning ? 8 : 0)) * dt;
+    for (; due.smoke >= 1; due.smoke--) {
+      const color = hurt < 0.6 ? STEAM : hurt < 0.8 ? SMOKE : SOOT;
+      this.v.set(rnd.range(-0.3, 0.3), rnd.range(1, 1.8) + big * 2, rnd.range(-0.3, 0.3)).addScaledVector(velocity, 0.45);
+      this.at.copy(nose).lerp(middle, big * rnd.range(0.2, 1.4));
+      this.at.x += rnd.range(-0.35, 0.35);
+      this.at.y += big * 1.2;
+      this.at.z += rnd.range(-0.35, 0.35);
       this.puffs.emit(this.at, {
-        velocity: this.v, ground, life: 1.3 + hurt, drag: 1.4, lift: 0.7, size: 0.25, grow: 1.1 + hurt * 1.2,
-        color, alpha: 0.2 + hurt * 0.38,
+        velocity: this.v, ground, life: 1.3 + hurt + big * 1.6, drag: 1.1, lift: 0.7, size: 0.25 + big * 0.6,
+        grow: 1.1 + hurt * 1.2 + big * 2, color, alpha: 0.2 + hurt * 0.4,
       });
     }
+    if (!ride.burning) return;
+    if (far < this.fireNear) {
+      this.fireNear = far;
+      this.fireAt.copy(ride.burnt ? middle : nose);
+    }
+    // Small at first, over the whole hood just before the end.
+    const rage = ride.burnt ? big : Math.min(1, 1.15 - ride.fuse / 8);
+    due.fire += (22 + rage * 42) * dt;
+    for (; due.fire >= 1; due.fire--) {
+      this.at.copy(nose).lerp(middle, ride.burnt ? rnd.range(-0.1, 2.1) : rnd.range(-0.2, rage * 0.6));
+      this.at.x += rnd.range(-0.45, 0.45);
+      this.at.y += rnd.range(-0.1, 0.25);
+      this.at.z += rnd.range(-0.45, 0.45);
+      this.v.set(rnd.range(-0.4, 0.4), rnd.range(0.8, 2.2), rnd.range(-0.4, 0.4)).addScaledVector(velocity, 0.6);
+      this.flames.emit(this.at, {
+        velocity: this.v, ground, life: rnd.range(0.35, 0.8), drag: 0.8, lift: 2.6, size: 0.4 + rage * 0.6, grow: 0.12, color: WHITE, alpha: 0.9,
+      });
+      if (rnd.chance(0.12)) this.spark(this.at, UP, velocity, 2, ground);
+    }
+  }
+
+  /** A car blows up. at is on the road below it. */
+  explode(at: Vector3, color: number, ground: number): void {
+    const { rnd } = this;
+    this.paint.set(color);
+    const middle = at.clone().setY(at.y + 0.8);
+    for (let i = 0; i < 60; i++) {
+      // The fireball first, low and wide, then a column over it.
+      const column = i > 38;
+      this.scatter(UP, column ? 0.35 : 1.3).multiplyScalar(column ? rnd.range(4, 11) : rnd.range(3, 9));
+      this.v.y = Math.abs(this.v.y);
+      this.flames.emit(middle, {
+        velocity: this.v, ground, life: rnd.range(0.45, column ? 1.3 : 0.9), drag: 3.2, lift: 2.5, size: rnd.range(1, 1.8),
+        grow: rnd.range(2.6, 4.4), color: WHITE, alpha: 1,
+      });
+    }
+    for (let i = 0; i < 46; i++) {
+      this.scatter(UP, 0.9).multiplyScalar(rnd.range(2, 9));
+      this.v.y = Math.abs(this.v.y);
+      this.puffs.emit(middle, {
+        velocity: this.v, ground, life: rnd.range(1.8, 4.2), drag: 1.9, lift: 0.9, size: rnd.range(0.8, 1.6), grow: rnd.range(3, 5.5),
+        color: rnd.chance(0.75) ? SOOT : SMOKE, alpha: 0.62,
+      });
+    }
+    // A ring of dust runs out along the road.
+    for (let i = 0; i < 26; i++) {
+      const angle = (i / 26) * Math.PI * 2;
+      this.v.set(Math.cos(angle) * 15, 0.4, Math.sin(angle) * 15);
+      this.puffs.emit(at, { velocity: this.v, ground, life: 0.9, drag: 3.6, lift: 0, size: 0.6, grow: 2.2, color: DUST, alpha: 0.4 });
+    }
+    const still = new Vector3();
+    for (let i = 0; i < 110; i++) this.spark(middle, UP, still, rnd.range(5, 17), ground);
+    for (let i = 0; i < 46; i++) {
+      this.bit(middle, UP, still, rnd.range(5, 13), rnd.pick([this.paint, TRIM, TRIM, SOOT, CHROME, GLASS]), rnd.range(0.12, 0.42), ground, 13);
+    }
+    this.flash = 520;
+    this.glow.position.copy(middle).y += 1.5;
+    const size = rnd.range(9.5, 12);
+    this.marks.setMatrixAt(this.nextMark, new Matrix4().makeScale(size, 1, size).setPosition(at.x, ground + 0.022, at.z));
+    this.marks.instanceMatrix.needsUpdate = true;
+    this.nextMark = (this.nextMark + 1) % SCORCHES;
   }
 
   private waterJets(dt: number): void {
@@ -180,3 +278,5 @@ export class CrashEffects {
     return this.v.add(direction).normalize();
   }
 }
+
+const UP = new Vector3(0, 1, 0);

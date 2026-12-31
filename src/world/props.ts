@@ -2,12 +2,12 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { DynamicDrawUsage, Matrix4, Quaternion, Vector3, type InstancedMesh } from 'three';
 import { TICK, colliderFor, groups } from '../core/physics';
 import type { Light } from '../traffic/signals';
-import { HALF_LENGTH, HALF_WIDTH, type Car } from '../vehicle/car';
+import type { Car } from '../vehicle/car';
 import { Random } from './random';
 import type { ShapeBatch } from './shapeBatch';
 import { VEHICLE, type Solid } from './solids';
 
-export type PropKind = 'lamp' | 'signal' | 'hydrant' | 'can' | 'bag' | 'car';
+export type PropKind = 'lamp' | 'signal' | 'hydrant' | 'can' | 'bag';
 
 /** One light on a signal pole: its number in the batch of lamps, and who it is for. */
 export interface SignalLamp { index: number; light: Light; avenue: boolean }
@@ -43,8 +43,9 @@ export const RULES: Record<PropKind, Rule> = {
   hydrant: { mass: 55, snap: 5, thrown: true, cost: 0.9, feel: 4.5, radius: 0.2, middle: 0.45 },
   can: { mass: 13, thrown: true, cost: 0.15, feel: 1.6, radius: 0.3, middle: 0.45 },
   bag: { mass: 6, thrown: true, cost: 0.05, feel: 0.7, radius: 0.32, middle: 0.3 },
-  car: { mass: 1150, cost: 0, feel: 0, radius: 1, middle: 0.6 },
 };
+
+const CREEP = 0.12; // metres or radians per second
 
 /** Something the car knocked over this tick. */
 export interface Knock {
@@ -91,7 +92,7 @@ export class Prop {
         colliderFor({ ...s, x: s.x - plan.x, y: s.y - plan.y, z: s.z - plan.z })
           .setCollisionGroups(groups(s.layer, touches))
           .setMass((this.rule.mass * size(s)) / total)
-          .setFriction(0.6).setRestitution(plan.kind === 'car' ? 0.05 : 0.25),
+          .setFriction(0.6).setRestitution(0.25),
         this.body,
       );
     }
@@ -100,6 +101,11 @@ export class Prop {
     const toLocal = new Matrix4().makeTranslation(-plan.x, -plan.y, -plan.z);
     this.locals = plan.parts.map(({ batch, from, to }) =>
       batch.matrices.slice(from, to).map((m) => new Matrix4().multiplyMatrices(toLocal, m)));
+  }
+
+  /** How fast it moves or turns, whichever is more. */
+  get speed(): number {
+    return Math.max(this.previousPosition.distanceTo(this.position), this.previousRotation.angleTo(this.rotation)) / TICK;
   }
 
   read(): void {
@@ -160,7 +166,7 @@ export class Props {
     const { velocity } = car;
     const speed = Math.hypot(velocity.x, velocity.z);
     this.toCar.copy(car.rotation).invert();
-    const reach = HALF_LENGTH + 1.2 + speed * TICK;
+    const reach = car.halfLength + 1.2 + speed * TICK;
     for (const p of this.all) {
       if (p.quiet > 0) p.quiet--;
       if (!p.anchored && !p.rule.thrown) continue;
@@ -178,7 +184,7 @@ export class Props {
     const { x, y, z } = this.local;
     if (Math.abs(y) > 0.95) return;
     this.contact.set(
-      Math.max(-HALF_WIDTH, Math.min(HALF_WIDTH, x)), 0, Math.max(-HALF_LENGTH, Math.min(HALF_LENGTH, z)),
+      Math.max(-car.halfWidth, Math.min(car.halfWidth, x)), 0, Math.max(-car.halfLength, Math.min(car.halfLength, z)),
     );
     const gap = Math.hypot(x - this.contact.x, z - this.contact.z) - rule.radius;
     this.contact.y = Math.max(-0.25, Math.min(0.25, y));
@@ -210,6 +216,24 @@ export class Props {
     p.quiet = 20;
   }
 
+  /** An explosion: light things fly, and poles close by snap. Call between tick() and world.step(). */
+  blast(at: Vector3, reach: number): void {
+    for (const p of this.all) {
+      const away = this.middle.copy(p.position).sub(at).setY(0);
+      const far = away.length();
+      if (far > reach || (p.anchored && far > reach * 0.45)) continue;
+      const force = 1 - far / reach;
+      const direction = far > 0.1 ? away.clone().divideScalar(far) : new Vector3(1, 0, 0);
+      const broke = p.anchored;
+      if (broke) this.release(p);
+      const speed = (p.rule.thrown ? 17 : 5) * force;
+      p.body.setLinvel({ x: direction.x * speed, y: speed * 0.6, z: direction.z * speed }, true);
+      p.body.setAngvel({ x: direction.z * speed * 0.5, y: 0, z: -direction.x * speed * 0.5 }, true);
+      p.quiet = 20;
+      if (broke) this.knocks.push({ kind: p.plan.kind, point: p.position.clone(), base: p.home.clone(), direction, speed, feel: 0, broke });
+    }
+  }
+
   private release(p: Prop): void {
     p.anchored = false;
     p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -219,7 +243,7 @@ export class Props {
     const { rnd } = this;
     this.side.set(1, 0, 0).applyQuaternion(car.rotation);
     // Off to whichever side of the nose it was on.
-    const out = (this.local.x / HALF_WIDTH) * speed * 0.35 + rnd.range(-0.06, 0.06) * speed;
+    const out = (this.local.x / car.halfWidth) * speed * 0.35 + rnd.range(-0.06, 0.06) * speed;
     const push = rnd.range(1.08, 1.25);
     const lift = p.quiet > 0 ? 0.3 : Math.min(8, speed * rnd.range(0.16, 0.3));
     p.body.setLinvel({ x: v.x * push + this.side.x * out, y: lift, z: v.z * push + this.side.z * out }, true);
@@ -244,7 +268,7 @@ export class Props {
     });
   }
 
-  /** Circles on the ground covering everything a car can't drive over: parked cars and fallen poles. */
+  /** Circles on the ground covering everything a car can't drive over: poles that have fallen. */
   footprints(): readonly Footprint[] {
     // Only what moved needs working out again.
     for (const p of this.moving) this.outline(p);
@@ -257,13 +281,7 @@ export class Props {
   private outline(p: Prop): void {
     if (p.rule.thrown) return;
     const circles: Footprint[] = [];
-    if (p.plan.kind === 'car') {
-      const alongX = p.plan.solids[0]!.w > p.plan.solids[0]!.d;
-      for (const f of [-1.35, 0, 1.35]) {
-        this.at.set(alongX ? f : 0, 0, alongX ? 0 : f).applyQuaternion(p.rotation).add(p.position);
-        circles.push({ x: this.at.x, z: this.at.z, r: 0.92 });
-      }
-    } else if (!p.anchored) {
+    if (!p.anchored) {
       for (let y = 0; y <= 7.5; y += 1.25) {
         this.at.set(0, y, 0).applyQuaternion(p.rotation).add(p.position);
         if (this.at.y < 1.6) circles.push({ x: this.at.x, z: this.at.z, r: 0.25 });
@@ -280,8 +298,9 @@ export class Props {
       this.turn.slerpQuaternions(p.previousRotation, p.rotation, blend);
       this.place(p);
       if (!p.active) this.moving.delete(p); // asleep: this was its last update
+      // A lamp leaning on a car creeps for ever. That isn't worth new shadows.
+      if (!p.active || p.speed > CREEP) this.shadowsStale = true;
     }
-    this.shadowsStale = true;
   }
 
   private place(p: Prop): void {
@@ -297,8 +316,7 @@ export class Props {
   /** Puts the street back as it was, except where that would land on someone or something in occupied. */
   reset(occupied: Vector3[] = []): void {
     for (const p of this.all) {
-      const room = p.plan.kind === 'car' ? 4.6 : 2.8;
-      if (occupied.some((o) => Math.hypot(o.x - p.home.x, o.z - p.home.z) < room)) continue;
+      if (occupied.some((o) => Math.hypot(o.x - p.home.x, o.z - p.home.z) < 2.8)) continue;
       p.body.setTranslation(p.home, true);
       p.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
       p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);

@@ -1,6 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
+import { edgeToward, exitBeside } from './beside';
+import { Ride, SIZES } from './ride';
 import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
 
 /** Handling numbers, gathered in one place for tuning. Metres, kilograms, seconds. */
@@ -30,7 +32,7 @@ export const TUNING = {
   catchSlide: 5, // how firmly the car straightens once its tires grip again
   spring: 32,
   minorHit: 1.2, // speed change below this does no harm, metres per second
-  fragility: 0.0011, // health lost per (m/s)²: a wall at 12 mph costs 3%, at 50 mph about half
+  fragility: 0.0016, // health lost per (m/s)²: a wall at 12 mph costs 5%, two at 50 mph and it burns
   tipFrom: 7, // hits harder than this at a corner lift that side of the car
   tip: 0.7, // share of the hit turned into lift
   limp: 0.45, // engine power left when wrecked
@@ -39,17 +41,9 @@ export const TUNING = {
 export const WHEEL_RADIUS = 0.34;
 /** Height of the body's origin above the road when parked. */
 export const RIDE = 0.7;
-export const HALF_WIDTH = 0.9;
-export const HALF_LENGTH = 2.15;
 const SPRING_LENGTH = 0.35;
 
-/** Front left, front right, rear left, rear right. The car faces +z, so its left is +x. */
-export const WHEELS = [
-  { x: 0.78, z: 1.35, front: true },
-  { x: -0.78, z: 1.35, front: true },
-  { x: 0.78, z: -1.3, front: false },
-  { x: -0.78, z: -1.3, front: false },
-] as const;
+interface Wheel { x: number; z: number; front: boolean }
 
 export interface Pedals {
   /** 1 forward, -1 brake and reverse. */
@@ -93,12 +87,18 @@ export class Car {
   slide = 0;
   /** Speed of the rear tires' surface: zero when locked, above road speed when spinning. */
   rearSpin = 0;
-  /** How hard each tire is scrubbing the road, 0 to 1. Order as in WHEELS. */
+  /** How hard each tire is scrubbing the road, 0 to 1. Order as in wheels. */
   readonly skid = [0, 0, 0, 0];
   braking = false;
   driver: Pedals | null = null;
-  /** 1 when new, 0 when wrecked. */
-  health = 1;
+  /** Which car this is: its looks, its damage and who sits in it. Changes when the player steals another. */
+  ride: Ride;
+  halfWidth = 0.9;
+  halfLength = 2.15;
+  /** Front left, front right, rear left, rear right. The car faces +z, so its left is +x. */
+  readonly wheels: Wheel[] = [];
+  /** It blew up this tick. */
+  exploded = false;
   /** Hits taken this tick. Emptied by the next one. */
   readonly impacts: Impact[] = [];
   /** Set while bodywork is grinding along something: how fast, and where. */
@@ -108,50 +108,37 @@ export class Car {
   readonly vehicle: RAPIER.DynamicRayCastVehicleController;
   private left = new Vector3();
   private push = new Vector3();
-  private shells: RAPIER.Collider[];
+  private shells: RAPIER.Collider[] = [];
+  /** Weight compared with the car all the numbers above were tuned for. */
+  private heft = 1;
   private beforeStep = new Vector3();
   private jolt = new Vector3();
   private lastVelocity = new Vector3();
   /** How fast the direction of travel is turning, radians per second. */
   private pathTurn = 0;
 
-  constructor(private world: RAPIER.World, x: number, z: number, heading: number) {
-    const { mass } = TUNING;
+  constructor(private world: RAPIER.World, x: number, z: number, heading: number, ride = new Ride('coupe', 0xb23a2e)) {
+    this.ride = ride;
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(x, RIDE + 0.05, z)
         .setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), heading))
-        // Weight sits low, which is what keeps it on its wheels in hard turns.
-        .setAdditionalMassProperties(
-          mass, { x: 0, y: -0.32, z: 0.05 }, { x: mass * 1.75, y: mass * 1.8, z: mass * 0.6 }, { x: 0, y: 0, z: 0, w: 1 },
-        )
         .setAngularDamping(0.4)
         .setCanSleep(false)
         .setCcdEnabled(true), // stops it passing through walls at speed
     );
-    const touches = groups(VEHICLE, SOLID | THIN | PLAYER | VEHICLE | TRAFFIC);
-    const shell = (hx: number, hy: number, hz: number, y: number, dz: number) =>
-      world.createCollider(
-        RAPIER.ColliderDesc.roundCuboid(hx - 0.08, hy - 0.08, hz - 0.08, 0.08)
-          .setTranslation(0, y, dz).setDensity(0).setFriction(0.25).setRestitution(0.1).setCollisionGroups(touches),
-        this.body,
-      );
-    this.shells = [shell(HALF_WIDTH, 0.3, HALF_LENGTH, 0, 0), shell(0.74, 0.3, 1.05, 0.52, -0.3)];
-
     this.vehicle = world.createVehicleController(this.body);
     this.vehicle.indexUpAxis = 1;
     this.vehicle.setIndexForwardAxis = 2;
-    WHEELS.forEach((w, i) => {
-      this.vehicle.addWheel(
-        { x: w.x, y: -0.17, z: w.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, SPRING_LENGTH, WHEEL_RADIUS,
-      );
+    for (let i = 0; i < 4; i++) {
+      this.vehicle.addWheel({ x: 0, y: -0.17, z: 0 }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, SPRING_LENGTH, WHEEL_RADIUS);
       this.vehicle.setWheelSuspensionStiffness(i, TUNING.spring);
       this.vehicle.setWheelSuspensionCompression(i, 3.4);
       this.vehicle.setWheelSuspensionRelaxation(i, 4.6);
       this.vehicle.setWheelMaxSuspensionTravel(i, 0.3);
-      this.vehicle.setWheelMaxSuspensionForce(i, mass * 60);
       this.vehicle.setWheelSideFrictionStiffness(i, 1);
-    });
+    }
+    this.refit(ride);
     // Rapier freezes a new body for good if wheels act on it before its first step.
     world.step();
     this.beforeStep.copy(this.body.linvel() as Vector3);
@@ -160,8 +147,47 @@ export class Car {
     this.previousRotation.copy(this.rotation);
   }
 
+  get health(): number {
+    return this.ride.health;
+  }
+
+  /** Becomes another car: size, weight and wheels. It stays where it is until setPose(). */
+  refit(ride: Ride): void {
+    this.ride = ride;
+    const { width, length, height, mass, axle } = SIZES[ride.kind];
+    this.halfWidth = width / 2;
+    this.halfLength = length / 2;
+    this.heft = mass / TUNING.mass;
+    // Weight sits low, which is what keeps it on its wheels in hard turns.
+    this.body.setAdditionalMassProperties(
+      mass, { x: 0, y: -0.32 + (height - 1.4) * 0.2, z: 0.05 }, { x: mass * 1.75, y: mass * 1.8, z: mass * 0.6 },
+      { x: 0, y: 0, z: 0, w: 1 }, true,
+    );
+    for (const c of this.shells) this.world.removeCollider(c, true);
+    const touches = groups(VEHICLE, SOLID | THIN | PLAYER | VEHICLE | TRAFFIC);
+    const shell = (hx: number, hy: number, hz: number, y: number, dz: number) =>
+      this.world.createCollider(
+        RAPIER.ColliderDesc.roundCuboid(hx - 0.08, hy - 0.08, hz - 0.08, 0.08)
+          .setTranslation(0, y, dz).setDensity(0).setFriction(0.25).setRestitution(0.1).setCollisionGroups(touches),
+        this.body,
+      );
+    const tall = (height - RIDE - 0.18) / 2;
+    this.shells = [
+      shell(this.halfWidth, 0.3, this.halfLength, 0, 0),
+      ride.kind === 'van' ? shell(0.9, tall, 1.85, tall + 0.18, -0.7) : shell(0.74, 0.3, 1.05, 0.52, -0.3),
+    ];
+    this.wheels.length = 0;
+    for (const front of [true, false]) for (const side of [1, -1]) {
+      const w = { x: side * (this.halfWidth - 0.12), z: front ? axle : -axle, front };
+      const i = this.wheels.push(w) - 1;
+      this.vehicle.setWheelChassisConnectionPointCs(i, { x: w.x, y: -0.17, z: w.z });
+      this.vehicle.setWheelMaxSuspensionForce(i, mass * 60);
+    }
+  }
+
   /** One physics tick. Call before world.step(), and read() after it. */
   tick(): void {
+    this.exploded = this.ride.tick(TICK) === 'exploded';
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
     this.impacts.length = 0;
@@ -187,13 +213,14 @@ export class Car {
 
     let engine = 0;
     let brake = 0;
-    const power = MathUtils.lerp(T.limp, 1, Math.min(1, this.health * 2)); // fades once health is below half
+    // Fades once health is below half. A burnt-out car has none.
+    const power = this.ride.burnt ? 0 : SIZES[this.ride.kind].power * MathUtils.lerp(T.limp, 1, Math.min(1, this.health * 2));
     if (throttle > 0) {
       if (this.speed < -1) brake = T.brake;
       else engine = T.engine * power * throttle * Math.max(0, 1 - (this.speed / T.topSpeed) ** 2);
     } else if (throttle < 0) {
       if (this.speed > 1) brake = T.brake;
-      else engine = -T.reverse * Math.max(0, 1 - Math.abs(this.speed) / T.reverseSpeed);
+      else engine = -T.reverse * Math.sign(power) * Math.max(0, 1 - Math.abs(this.speed) / T.reverseSpeed);
     } else {
       brake = T.coast;
     }
@@ -207,13 +234,13 @@ export class Car {
     this.rearSpin = MathUtils.damp(this.rearSpin, surface, locked ? 25 : 9, TICK);
     this.braking = this.driver !== null && (brake === T.brake || locked);
 
-    WHEELS.forEach((w, i) => {
+    this.wheels.forEach((w, i) => {
       this.vehicle.setWheelSteering(i, w.front ? this.steering : 0);
       // Rapier handles tires that grip; scrub() takes over as the rear ones let go.
       const hold = w.front ? 1 : 1 - this.slide;
       // Mostly rear-wheel drive; some at the front keeps it easy to straighten out.
-      this.vehicle.setWheelEngineForce(i, spinning ? 0 : engine * (w.front ? 0.15 : 0.35) * hold);
-      this.vehicle.setWheelBrake(i, (locked && !w.front ? T.handbrake : brake * (w.front ? 1.15 : 0.85)) * hold);
+      this.vehicle.setWheelEngineForce(i, spinning ? 0 : engine * this.heft * (w.front ? 0.15 : 0.35) * hold);
+      this.vehicle.setWheelBrake(i, (locked && !w.front ? T.handbrake : brake * (w.front ? 1.15 : 0.85)) * hold * this.heft);
       this.vehicle.setWheelFrictionSlip(i, w.front ? T.grip : T.rearGrip * hold);
     });
     const slip = Math.abs(this.velocity.dot(this.left));
@@ -243,7 +270,7 @@ export class Car {
    * gas pedal carry a drift.
    */
   private scrub(): void {
-    WHEELS.forEach((w, i) => {
+    this.wheels.forEach((w, i) => {
       const contact = this.vehicle.wheelContactPoint(i);
       if (w.front || !contact || !this.vehicle.wheelIsInContact(i)) return;
       const v = this.body.velocityAtPoint(contact);
@@ -327,21 +354,21 @@ export class Car {
   private tipOver(point: Vector3, direction: Vector3, strength: number): void {
     const T = TUNING;
     if (strength < T.tipFrom || direction.y > 0.6 || this.wheelsDown < 2) return;
-    const side = MathUtils.clamp(this.push.copy(point).sub(this.position).dot(this.left) / HALF_WIDTH, -1, 1);
+    const side = MathUtils.clamp(this.push.copy(point).sub(this.position).dot(this.left) / this.halfWidth, -1, 1);
     if (Math.abs(side) < 0.35) return;
-    const lift = T.mass * (strength - T.tipFrom * 0.5) * T.tip * Math.abs(side);
+    const lift = T.mass * this.heft * (strength - T.tipFrom * 0.5) * T.tip * Math.abs(side);
     this.body.applyImpulse({ x: 0, y: lift * 0.55, z: 0 }, true);
-    this.push.copy(this.forward).multiplyScalar(lift * HALF_WIDTH * Math.sign(side));
+    this.push.copy(this.forward).multiplyScalar(lift * this.halfWidth * Math.sign(side));
     this.body.applyTorqueImpulse(this.push, true);
   }
 
   private hurt(strength: number): void {
-    this.health = Math.max(0, this.health - TUNING.fragility * strength * strength);
+    this.ride.hurt(TUNING.fragility * strength * strength);
   }
 
   /** Lost speed from breaking or throwing something light, which Rapier isn't asked to work out. */
   slow(direction: Vector3, speed: number, point: Vector3): void {
-    this.push.copy(direction).multiplyScalar(-speed * TUNING.mass);
+    this.push.copy(direction).multiplyScalar(-speed * TUNING.mass); // the same push slows a heavy car less
     this.body.applyImpulse(this.push, true);
     this.beforeStep.copy(this.body.linvel() as Vector3);
     if (speed < 0.5) return;
@@ -349,8 +376,23 @@ export class Car {
     this.impacts.push({ point: point.clone(), direction: direction.clone().negate(), strength: speed * 4, spread: 0 });
   }
 
+  /** Thrown by an explosion: a sudden change of velocity, and the harm it does. Call between tick() and world.step(). */
+  blast(push: Vector3, harm: number): void {
+    const mass = TUNING.mass * this.heft;
+    this.body.applyImpulse(this.push.copy(push).multiplyScalar(mass), true);
+    this.body.applyTorqueImpulse(this.push.set(push.z, 0, -push.x).multiplyScalar(mass * 0.35), true);
+    this.beforeStep.copy(this.body.linvel() as Vector3);
+    this.ride.hurt(harm);
+    const strength = Math.min(18, push.length() * 1.6);
+    const direction = push.clone().setY(0);
+    if (strength < 1 || direction.lengthSq() < 0.01) return;
+    direction.normalize();
+    const point = edgeToward(this.position, this.forward, this.halfWidth, this.halfLength, direction, -1);
+    this.impacts.push({ point, direction, strength, spread: 0.8 });
+  }
+
   private measureSkids(): void {
-    WHEELS.forEach((w, i) => {
+    this.wheels.forEach((w, i) => {
       this.skid[i] = 0;
       const contact = this.vehicle.wheelContactPoint(i);
       if (!contact || !this.vehicle.wheelIsInContact(i)) return;
@@ -375,7 +417,7 @@ export class Car {
   }
 
   get wheelsDown(): number {
-    return WHEELS.filter((_, i) => this.vehicle.wheelIsInContact(i)).length;
+    return this.wheels.filter((_, i) => this.vehicle.wheelIsInContact(i)).length;
   }
 
   get upsideDown(): boolean {
@@ -389,45 +431,27 @@ export class Car {
 
   /** Moves the car somewhere else, standing still and good as new. */
   placeAt(x: number, y: number, z: number, heading: number): void {
-    this.health = 1;
-    this.body.setTranslation({ x, y, z }, true);
-    this.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), heading), true);
-    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.ride.renew();
+    this.setPose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), heading), new Vector3());
+  }
+
+  /** Moves the car as it is, damage and all. */
+  setPose(at: Vector3, turn: Quaternion, velocity: Vector3): void {
+    this.body.setTranslation(at, true);
+    this.body.setRotation(turn, true);
+    this.body.setLinvel(velocity, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.lastVelocity.set(0, 0, 0);
-    this.beforeStep.set(0, -GRAVITY * TICK, 0);
+    this.slide = this.rearSpin = this.steering = this.scrapeSpeed = 0;
+    this.lastVelocity.copy(velocity);
+    this.beforeStep.copy(velocity).y -= GRAVITY * TICK;
     this.read();
+    this.impacts.length = 0;
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
   }
 
   /** Somewhere beside the car where a person fits, best side first, or null if boxed in. */
   findExit(shape: RAPIER.Shape, centreHeight: number): Vector3 | null {
-    const spots = [[1.45, 0.1], [-1.45, 0.1], [0, -2.75], [0, 2.75], [1.45, -1.6], [-1.45, -1.6]] as const;
-    // Level directions, so it also works from a car lying on its side or roof.
-    const ahead = new Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
-    const left = new Vector3(ahead.z, 0, -ahead.x);
-    for (const [side, along] of spots) {
-      const spot = this.position.clone().addScaledVector(left, side).addScaledVector(ahead, along);
-      const from = { x: spot.x, y: this.position.y + 0.6, z: spot.z };
-      const ground = this.world.castRay(
-        new RAPIER.Ray(from, { x: 0, y: -1, z: 0 }), 4, true, undefined, groups(PLAYER, SOLID),
-        undefined, this.body,
-      );
-      if (!ground) continue;
-      spot.y = from.y - ground.timeOfImpact + 0.03;
-      // The way there must be clear too, so nobody steps out through a wall.
-      const way = new Vector3(spot.x - this.position.x, 0, spot.z - this.position.z);
-      const wall = this.world.castRay(
-        new RAPIER.Ray({ x: this.position.x, y: this.position.y + 0.4, z: this.position.z }, way), 1, true,
-        undefined, groups(PLAYER, SOLID),
-      );
-      const blocked = this.world.intersectionWithShape(
-        { x: spot.x, y: spot.y + centreHeight, z: spot.z }, { x: 0, y: 0, z: 0, w: 1 }, shape,
-        undefined, groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC),
-      );
-      if (!wall && !blocked) return spot;
-    }
-    return null;
+    return exitBeside(this.world, this.body, this.position, this.heading, this.halfWidth, this.halfLength, shape, centreHeight);
   }
 }

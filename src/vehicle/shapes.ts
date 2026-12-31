@@ -1,5 +1,4 @@
-import { BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, type BufferGeometry } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BoxGeometry, BufferAttribute, CanvasTexture, Color, type BufferGeometry } from 'three';
 
 export function paint(geometry: BufferGeometry, color: number): BufferGeometry {
   const c = new Color(color);
@@ -10,16 +9,12 @@ export function paint(geometry: BufferGeometry, color: number): BufferGeometry {
   return geometry;
 }
 
-/**
- * A box whose top can be narrower than its base: front and back are how far each end leans in.
- * piece is the size it is cut into, for bodywork that has to bend.
- */
+/** A box whose top can be narrower than its base: front and back are how far each end leans in. */
 export function slab(
   color: number, w: number, h: number, d: number, y: number, z: number,
-  { front = 0, back = 0, sides = 0 } = {}, x = 0, piece = Infinity,
+  { front = 0, back = 0, sides = 0 } = {}, x = 0,
 ): BufferGeometry {
-  const pieces = (size: number) => Math.max(1, Math.round(size / piece));
-  const g = new BoxGeometry(w, h, d, pieces(w), pieces(h), pieces(d));
+  const g = new BoxGeometry(w, h, d);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     // Full lean at the top edge, none at the bottom, in proportion to how far out the point is.
@@ -32,14 +27,6 @@ export function slab(
   return paint(g.translate(x, y, z), color);
 }
 
-export function wheelShape(radius: number, sides = 16): BufferGeometry {
-  return mergeGeometries([
-    paint(new CylinderGeometry(radius, radius, 0.24, sides), 0x17181a),
-    paint(new CylinderGeometry(0.2, 0.2, 0.26, 8), 0xa9adb1),
-    paint(new BoxGeometry(0.34, 0.27, 0.07), 0x5e6266), // spoke, so you can see it turn
-  ]).rotateZ(Math.PI / 2);
-}
-
 /** A blurred patch to put under a car instead of a real shadow. */
 export function softRectangle(): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -48,5 +35,22 @@ export function softRectangle(): CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.filter = 'blur(7px)';
   ctx.fillRect(13, 13, 38, 102);
+  return new CanvasTexture(canvas);
+}
+
+/** A burnt patch on the road, darkest in the middle. */
+export function scorch(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.filter = 'blur(3px)';
+  for (let i = 0; i < 60; i++) {
+    const angle = i * 2.4 + Math.sin(i * 7.3);
+    const far = 5 + (i / 60) * 44;
+    ctx.fillStyle = `rgb(0 0 0 / ${38 - far * 0.55}%)`;
+    ctx.beginPath();
+    ctx.ellipse(64 + Math.cos(angle) * far, 64 + Math.sin(angle) * far, 9 + 6 * Math.abs(Math.sin(i * 3.1)), 7, angle, 0, Math.PI * 2);
+    ctx.fill();
+  }
   return new CanvasTexture(canvas);
 }

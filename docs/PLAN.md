@@ -45,7 +45,9 @@ original characters, businesses and missions.
 
 ## Phase C: a street that reacts
 
-5. **Traffic.** (built, awaiting approval) One lane first, then turns, signals and lane changes. Cars brake for obstacles.
+5. **Traffic.** One lane first, then turns, signals and lane changes. Cars brake for obstacles.
+   **Then: wrecks and carjacking.** (built, awaiting approval) Every car can be dented, stolen, burned and blown up,
+   the parked ones included. Drivers are dragged out and run. Cars and people have rounded shapes.
    24 cars on one-way roads, circling the block counterclockwise. They queue, change lanes, go around
    wrecks, and take real damage when hit. A car that hits the player on foot knocks them down.
    *Done when:* a car left anywhere in the road slows traffic down but never locks it up.
@@ -76,7 +78,7 @@ original characters, businesses and missions.
 One effect per step, measured before and after. Remove it if the cost is too high.
 
 14. Golden hour light, sky image, color grade
-15. Building textures and normal maps in shared sheets, car paint with an environment map
+15. Building textures and normal maps in shared sheets, sun reflections on glass (car paint already reflects a sky)
 16. Rain, puddles, tire spray
 17. Synthesized engine, siren and city sound
 18. Slow motion on big jumps, menus, settings

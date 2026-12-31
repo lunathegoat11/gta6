@@ -48,6 +48,8 @@ export class Player {
   /** 1 when well, 0 when knocked out. */
   health = 1;
   posture: Posture = 'up';
+  /** Arms out toward a car door, 0 to 1. For drawing. */
+  reaching = 0;
   /** How far through getting up, 0 to 1. */
   rise = 0;
   /** Which way the body lies while tumbling. */
@@ -103,6 +105,7 @@ export class Player {
     this.grounded = false;
     this.jumpWanted = 0;
     this.posture = 'up';
+    this.reaching = 0;
     this.tumble.stop();
     this.body.setEnabled(true);
     this.body.setTranslation({ x: feet.x, y: feet.y + this.centre, z: feet.z }, true);
@@ -121,18 +124,33 @@ export class Player {
     this.hurt(ROAD_RASH * Math.max(0, speed - SAFE_JUMP) ** 2);
   }
 
-  /** Knocked down by something moving at this velocity. */
+  /** Moves the player while something else decides where, such as climbing into a car. */
+  slideTo(x: number, y: number, z: number): void {
+    this.previous.copy(this.feet);
+    this.velocity.set((x - this.feet.x) / TICK, 0, (z - this.feet.z) / TICK);
+    this.actual.set(this.velocity.x, this.velocity.z);
+    this.feet.set(x, y, z);
+    this.grounded = true;
+    this.body.setNextKinematicTranslation({ x, y: y + this.centre, z });
+  }
+
+  /** Knocked down by a car moving at this velocity. */
   struck(velocity: Vector3): void {
+    const speed = Math.hypot(velocity.x, velocity.z);
+    this.knockDown(new Vector3(velocity.x * 0.95, 2 + speed * 0.16, velocity.z * 0.95), RUN_OVER * speed * speed);
+  }
+
+  /** Thrown off their feet. harm is the health it costs. */
+  knockDown(velocity: Vector3, harm: number): void {
     this.placeAt(this.feet.clone());
     this.body.setEnabled(false);
     this.posture = 'down';
-    const speed = Math.hypot(velocity.x, velocity.z);
-    const throwBy = new Vector3(velocity.x * 0.95, 2 + speed * 0.16, velocity.z * 0.95);
-    this.tumble.start(new Vector3(this.feet.x, this.feet.y + 0.9, this.feet.z), throwBy);
+    this.reaching = 0;
+    this.tumble.start(new Vector3(this.feet.x, this.feet.y + 0.9, this.feet.z), velocity);
     this.lieAsTumbling();
     this.previous.copy(this.feet);
     this.previousRotation.copy(this.rotation);
-    this.hurt(RUN_OVER * speed * speed);
+    this.hurt(harm);
   }
 
   hurt(amount: number): void {

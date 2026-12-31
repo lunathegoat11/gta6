@@ -94,6 +94,35 @@ const PUFF_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Shares the shape and motion of a puff, but is colored by its own heat. */
+const FLAME_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vColor;
+  varying float vAge;
+  varying float vAlpha;
+  varying float vSeed;
+  varying float vDistance;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  void main() {
+    float lump = noise(vUv * 2.6 + vSeed * 40.0) * 0.65 + noise(vUv * 6.0 - vSeed * 23.0) * 0.35;
+    float body = 1.0 - smoothstep(0.1, 0.9, length(vUv) + (lump - 0.5) * 0.9 + vAge * 0.35);
+    float heat = clamp(body * 1.5 * (1.0 - vAge) + (lump - 0.5) * 0.35, 0.0, 1.0);
+    vec3 color = mix(vec3(0.16, 0.03, 0.01), vec3(0.95, 0.2, 0.02), smoothstep(0.05, 0.35, heat));
+    color = mix(color, vec3(1.0, 0.62, 0.1), smoothstep(0.35, 0.65, heat));
+    color = mix(color, vec3(1.0, 0.93, 0.6), smoothstep(0.7, 1.0, heat));
+    float alpha = vAlpha * smoothstep(0.0, 0.35, body) * smoothstep(0.0, 0.06, vAge) * (1.0 - smoothstep(0.55, 1.0, vAge));
+    alpha *= smoothstep(0.4, 1.6, vDistance);
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(color * vColor, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
 const SPARK_VERTEX = /* glsl */ `
   ${FLIGHT}
   void main() {
@@ -140,7 +169,7 @@ export class Particles {
   private data: InstancedBufferAttribute[];
   private seed = 0;
 
-  constructor(kind: 'puff' | 'spark', private max: number) {
+  constructor(kind: 'puff' | 'spark' | 'flame', private max: number) {
     const geometry = new InstancedBufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(
       new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0]), 3,
@@ -157,11 +186,11 @@ export class Particles {
     this.mesh = new Mesh(geometry, new ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       vertexShader: spark ? SPARK_VERTEX : PUFF_VERTEX,
-      fragmentShader: spark ? SPARK_FRAGMENT : PUFF_FRAGMENT,
+      fragmentShader: spark ? SPARK_FRAGMENT : kind === 'flame' ? FLAME_FRAGMENT : PUFF_FRAGMENT,
       transparent: true, depthWrite: false, blending: spark ? AdditiveBlending : NormalBlending,
     }));
     this.mesh.frustumCulled = false; // particles fly off without the CPU knowing where
-    this.mesh.renderOrder = spark ? 2 : 1;
+    this.mesh.renderOrder = { puff: 2, flame: 3, spark: 4 }[kind]; // glass is 1
   }
 
   emit(at: Vector3, p: Puff): void {

@@ -4,12 +4,12 @@ import { trafficScene } from './trafficScene';
 
 describe('ordinary traffic', () => {
   it('drives for three minutes without a crash, a red light run or a jam', async () => {
-    const { traffic, seen, run } = await trafficScene();
-    expect(traffic.cars.length).toBe(24);
-    const before = traffic.cars.map((c) => c.track);
+    const { traffic, drivers, seen, run } = await trafficScene();
+    expect(drivers.length).toBe(24);
+    const before = drivers.map((c) => c.track);
     const lit = traffic.signals.map(() => ['', '']);
     const redFor = traffic.signals.map(() => [0, 0]);
-    const driven = traffic.cars.map(() => 0);
+    const driven = drivers.map(() => 0);
     const turns = new Set<Track>();
     let changes = 0;
     let ranRed = 0;
@@ -20,7 +20,7 @@ describe('ordinary traffic', () => {
         lit[i]![road] = s.light(avenue);
         redFor[i]![road] = lit[i]![road] === 'red' ? redFor[i]![road]! + 1 : 0;
       }));
-      traffic.cars.forEach((c, i) => {
+      drivers.forEach((c, i) => {
         driven[i]! += c.velocity.length() / 60;
         longestWait = Math.max(longestWait, c.stuckFor);
         const old = before[i]!;
@@ -44,9 +44,9 @@ describe('ordinary traffic', () => {
 
   it('plays out the same way every time', async () => {
     const places = async () => {
-      const { traffic, run } = await trafficScene();
+      const { drivers, run } = await trafficScene();
       run(10);
-      return traffic.cars.map((c) => [c.position.x, c.position.z]);
+      return drivers.map((c) => [c.position.x, c.position.z]);
     };
     expect(await places()).toEqual(await places());
   });
@@ -54,10 +54,10 @@ describe('ordinary traffic', () => {
 
 describe('people in the road', () => {
   it('stops for someone standing in a lane', async () => {
-    const { traffic, player, seen, run } = await trafficScene({ feet: [20, 0.1, 32] });
+    const { drivers, player, seen, run } = await trafficScene({ feet: [20, 0.1, 32] });
     let closest = Infinity;
     run(30, () => {
-      for (const c of traffic.cars) closest = Math.min(closest, c.position.distanceTo(player.feet));
+      for (const c of drivers) closest = Math.min(closest, c.position.distanceTo(player.feet));
     });
     expect(seen.struck).toBe(0);
     expect(closest).toBeLessThan(8); // someone did pull up in front of them
@@ -65,9 +65,9 @@ describe('people in the road', () => {
   }, 20000);
 
   it('cannot stop for someone who steps out right in front, and hurts them', async () => {
-    const { traffic, player, seen, run } = await trafficScene();
+    const { drivers, player, seen, run } = await trafficScene();
     run(3);
-    const fast = traffic.cars.filter((c) => c.velocity.length() > 7).sort((a, b) => b.speed - a.speed)[0]!;
+    const fast = drivers.filter((c) => c.velocity.length() > 7).sort((a, b) => b.speed - a.speed)[0]!;
     const speed = fast.velocity.length();
     player.placeAt(fast.position.clone().addScaledVector(fast.forward, 5).setY(0.05));
     run(0.7);
@@ -81,9 +81,9 @@ describe('people in the road', () => {
   }, 20000);
 
   it('is not pushed around by a car creeping up behind', async () => {
-    const { traffic, player, seen, run } = await trafficScene();
+    const { drivers, player, seen, run } = await trafficScene();
     run(2);
-    const c = traffic.cars[0]!;
+    const c = drivers[0]!;
     player.placeAt(c.position.clone().addScaledVector(c.forward, 4).setY(0.05));
     c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     c.speed = 0;

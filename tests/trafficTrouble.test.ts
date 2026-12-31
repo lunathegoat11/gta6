@@ -4,10 +4,10 @@ import { trafficScene } from './trafficScene';
 const COAST = { throttle: 0, steer: 0, handbrake: false };
 
 /** The most any car stands still, red lights not counted, and how far the laziest one gets. */
-function watch(traffic: Awaited<ReturnType<typeof trafficScene>>['traffic']) {
-  const driven = traffic.cars.map(() => 0);
+function watch(drivers: Awaited<ReturnType<typeof trafficScene>>['drivers']) {
+  const driven = drivers.map(() => 0);
   const seen = { wait: 0, least: () => Math.min(...driven) };
-  return { seen, each: () => traffic.cars.forEach((c, i) => {
+  return { seen, each: () => drivers.forEach((c, i) => {
     seen.wait = Math.max(seen.wait, c.stuckFor);
     driven[i]! += c.velocity.length() / 60;
   }) };
@@ -21,8 +21,8 @@ describe('traffic in trouble', () => {
     ['in the middle of a crossing', 78, 33, 0.7],
     ['in a corner of a crossing', 74, -33, 0],
   ])('finds a way around a car left %s', async (_, x, z, heading) => {
-    const { traffic, seen, run } = await trafficScene({ car: [x, z, heading], driving: true });
-    const { seen: watched, each } = watch(traffic);
+    const { drivers, seen, run } = await trafficScene({ car: [x, z, heading], driving: true });
+    const { seen: watched, each } = watch(drivers);
     run(100, each);
     expect(seen.crashes).toBe(0);
     expect(watched.wait).toBeLessThan(25);
@@ -32,10 +32,10 @@ describe('traffic in trouble', () => {
 
   const ram = async (speed: number) => {
     const scene = await trafficScene({ car: [78, 125, Math.PI], driving: true });
-    const { traffic, car, run } = scene;
+    const { drivers, car, run } = scene;
     car.driver = COAST;
     run(1);
-    const target = traffic.cars.find((c) => c.track.avenue && c.position.x > 70)!;
+    const target = drivers.find((c) => c.track.avenue && c.position.x > 70)!;
     // From the right, timed to meet in the middle.
     const lead = (target.speed * 9) / speed;
     car.placeAt(target.position.x + 9, 0.75, target.position.z + target.forward.z * lead * 0.6, -Math.PI / 2);
@@ -69,7 +69,7 @@ describe('traffic in trouble', () => {
     fast.traffic.reset();
     expect(fast.target.state).toBe('driving');
     expect(fast.target.health).toBe(1);
-    const others = fast.traffic.cars.filter((c) => c !== fast.target);
+    const others = fast.drivers.filter((c) => c !== fast.target);
     for (const c of others) expect(c.position.distanceTo(fast.target.position)).toBeGreaterThan(5);
   }, 20000);
 });

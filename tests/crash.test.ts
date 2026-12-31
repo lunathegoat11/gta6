@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createWorld } from '../src/core/physics';
 import { Player } from '../src/player/player';
+import { Traffic } from '../src/traffic/traffic';
 import { Car, ROLLING } from '../src/vehicle/car';
 import { layOutBlock } from '../src/world/block';
 import { Props } from '../src/world/props';
@@ -18,6 +19,7 @@ async function setUp(x: number, z: number, heading: number, speed: number) {
   const world = await createWorld(plan.solids);
   const props = new Props(world, plan.props);
   const car = new Car(world, x, z, heading);
+  const parked = new Traffic(world, new Player(world, new Vector3(62, 0.2, 25.4)), car, props, 0, plan.parked);
   car.driver = COAST;
   const seen = { hardest: 0, broke: [] as string[], lowestUp: 1 };
   const run = (seconds: number, each?: () => void) => {
@@ -25,9 +27,11 @@ async function setUp(x: number, z: number, heading: number, speed: number) {
       each?.();
       car.tick();
       props.tick(car);
+      parked.tick(true);
       world.step();
       car.read();
       props.read();
+      parked.read();
       props.draw(1);
       for (const hit of car.impacts) seen.hardest = Math.max(seen.hardest, hit.strength);
       for (const knock of props.knocks) if (knock.broke) seen.broke.push(knock.kind);
@@ -42,7 +46,7 @@ async function setUp(x: number, z: number, heading: number, speed: number) {
 const lamp = plan.props.find((p) => p.kind === 'lamp' && p.z > 0)!;
 const atLamp = (speed: number) => setUp(lamp.x, lamp.z + 5, Math.PI, speed);
 /** Clips the back corner of a parked car on the south side of the block. */
-const row = Math.max(...plan.props.filter((p) => p.kind === 'car' && p.z > 0 && p.x < 30).map((p) => p.x));
+const row = Math.max(...plan.parked.filter((p) => p.z > 25 && p.x < 30).map((p) => p.x));
 const clipParked = (speed: number) => setUp(row + 9, 30.7, WEST, speed);
 
 describe('crashes', () => {
@@ -95,9 +99,11 @@ describe('crashes', () => {
     expect(props.movingCount).toBeGreaterThan(0);
     car.driver = null;
     run(15);
-    expect(props.movingCount).toBe(0);
+    props.shadowsStale = false;
+    run(3);
+    expect(props.shadowsStale).toBe(false); // nothing moves enough to see
     props.reset();
-    expect(props.all.length).toBeGreaterThan(50);
+    expect(props.all.length).toBeGreaterThan(40);
     for (const prop of props.all) {
       const at = prop.body.translation();
       expect(Math.hypot(at.x - prop.plan.x, at.z - prop.plan.z)).toBeLessThan(0.01);

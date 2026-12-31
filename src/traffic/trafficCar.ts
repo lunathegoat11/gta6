@@ -2,18 +2,12 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
 import { TRAFFIC } from '../world/solids';
+import { Ride, SIZES } from '../vehicle/ride';
 import type { Random } from '../world/random';
 import type { Spot, Track } from './roads';
 
-export type CarKind = 'sedan' | 'cab' | 'van';
-
-export const SIZES: Record<CarKind, { length: number; width: number; height: number; mass: number }> = {
-  sedan: { length: 4.5, width: 1.8, height: 1.5, mass: 1200 },
-  cab: { length: 4.5, width: 1.8, height: 1.5, mass: 1300 },
-  van: { length: 5.4, width: 2, height: 2.35, mass: 2100 },
-};
 export const WHEEL = 0.34;
-export const AXLE = 1.35; // from the middle of the car to either axle
+export const AXLE = 1.35; // from the middle of the car to either axle, for steering
 
 /** Something a driver might have to stop for, as a circle seen from above. */
 export interface Obstacle {
@@ -50,9 +44,9 @@ const spot: Spot = { x: 0, z: 0, dx: 0, dz: 0 };
 
 /**
  * driving: following the lane. backing: making room to get around something.
- * loose: hit, and at the mercy of physics. wrecked: not going anywhere again.
+ * loose: hit, and at the mercy of physics. wrecked: not going anywhere again. parked: in one piece, nobody in it.
  */
-export type State = 'driving' | 'backing' | 'loose' | 'wrecked';
+export type State = 'driving' | 'backing' | 'loose' | 'wrecked' | 'parked';
 
 /** A car with a driver who follows lanes. The body is a real one, so it can be hit, spun and rolled. */
 export class TrafficCar {
@@ -63,10 +57,13 @@ export class TrafficCar {
   readonly velocity = new Vector3();
   readonly forward = new Vector3(0, 0, 1);
   readonly body: RAPIER.RigidBody;
-  readonly halfLength: number;
-  readonly halfWidth: number;
+  halfLength = 2.3;
+  halfWidth = 0.9;
   state: State = 'driving';
-  health = 1;
+  /** Where it belongs along the curb, if it is a parked car and not part of the traffic. */
+  home: { x: number; z: number; heading: number } | null = null;
+  /** It blew up this tick. */
+  exploded = false;
   /** Speed the driver is going for, and how sharply the car is turning (positive is left). */
   speed = 0;
   bend = 0;
@@ -95,36 +92,93 @@ export class TrafficCar {
   private waitingFor: TrafficCar | null = null;
   private atRed = false;
   private sinceChange = 0;
-  private time = 0;
+  /** Seconds in the current state. */
+  time = 0;
   private sent = new Vector3();
-  private colliders: RAPIER.Collider[];
+  private colliders: RAPIER.Collider[] = [];
   private temper: number;
 
-  constructor(world: RAPIER.World, readonly kind: CarKind, private rnd: Random) {
-    const { length, width, height, mass } = SIZES[kind];
-    this.halfLength = length / 2;
-    this.halfWidth = width / 2;
+  constructor(private world: RAPIER.World, public ride: Ride, private rnd: Random) {
     this.temper = rnd.range(0.86, 1.14);
     this.body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.6).setCcdEnabled(true)
-        .setAdditionalMassProperties(
-          mass, { x: 0, y: 0.45, z: 0 }, { x: mass * 1.9, y: mass * 2, z: mass * 0.65 }, { x: 0, y: 0, z: 0, w: 1 },
-        ),
+      RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.6).setCcdEnabled(true),
     );
+    this.refit(ride);
+  }
+
+  get health(): number {
+    return this.ride.health;
+  }
+
+  /** Becomes another car: size, weight and looks. */
+  refit(ride: Ride): void {
+    this.ride = ride;
+    const { length, width, height, mass, axle } = SIZES[ride.kind];
+    const van = ride.kind === 'van';
+    this.halfLength = length / 2;
+    this.halfWidth = width / 2;
+    this.body.setAdditionalMassProperties(
+      mass, { x: 0, y: 0.45, z: 0 }, { x: mass * 1.9, y: mass * 2, z: mass * 0.65 }, { x: 0, y: 0, z: 0, w: 1 }, true,
+    );
+    for (const c of this.colliders) this.world.removeCollider(c, true);
     const low = 0.22;
-    const waist = kind === 'van' ? height : 1;
-    const add = (desc: RAPIER.ColliderDesc) => world.createCollider(
+    const waist = van ? height : 1;
+    const add = (desc: RAPIER.ColliderDesc) => this.world.createCollider(
       desc.setDensity(0).setRestitution(0.08).setCollisionGroups(groups(TRAFFIC, 0xffff)), this.body,
     );
     this.colliders = [
       add(RAPIER.ColliderDesc.roundCuboid(width / 2 - 0.08, (waist - low) / 2 - 0.08, length / 2 - 0.08, 0.08)
         .setTranslation(0, (waist + low) / 2, 0)),
     ];
-    if (kind !== 'van') this.colliders.push(add(RAPIER.ColliderDesc.cuboid(0.75, 0.25, 1.1).setTranslation(0, 1.25, -0.25)));
+    if (!van) this.colliders.push(add(RAPIER.ColliderDesc.cuboid(0.75, 0.2, 1.1).setTranslation(0, 1.2, -0.25)));
     // Balls for wheels let a car that has been hit slide up a curb instead of stopping dead at it.
-    for (const x of [-1, 1]) for (const z of [-AXLE, AXLE]) {
+    for (const x of [-1, 1]) for (const z of [-axle, axle]) {
       this.colliders.push(add(RAPIER.ColliderDesc.ball(WHEEL).setTranslation(x * (width / 2 - 0.2), WHEEL, z)));
     }
+  }
+
+  /** Leaves the car standing with nobody in it. */
+  park(at: Vector3, turn: Quaternion, velocity: Vector3): void {
+    this.body.setTranslation(at, true);
+    this.body.setRotation(turn, true);
+    this.body.setLinvel(velocity, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.state = velocity.lengthSq() > 1 ? 'loose' : this.ride.burnt ? 'wrecked' : 'parked';
+    this.time = this.stuckFor = this.blinker = this.bend = this.speed = this.hit = 0;
+    this.braking = false;
+    this.waitingFor = null;
+    this.grip(0.55, RAPIER.CoefficientCombineRule.Average);
+    this.copyBody();
+    this.sent.copy(this.velocity);
+    this.previousPosition.copy(this.position);
+    this.previousRotation.copy(this.rotation);
+  }
+
+  /** Back to its place along the curb, good as new. */
+  goHome(): void {
+    const { x, z, heading } = this.home!;
+    this.ride.renew();
+    this.ride.occupant = null;
+    this.park(new Vector3(x, 0.01, z), new Quaternion().setFromAxisAngle(UP, heading), new Vector3());
+    this.body.sleep();
+  }
+
+  /** Stopped by someone at the door. Left alone, the driver pulls away again after a moment. */
+  hold(): void {
+    this.letGo();
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.velocity.set(0, 0, 0);
+    this.sent.set(0, 0, 0);
+  }
+
+  /** Thrown by an explosion. Call between tick() and world.step(). */
+  blast(push: Vector3, harm: number): void {
+    this.letGo();
+    const { mass } = SIZES[this.ride.kind];
+    // sent stays as it was, so read() sees the push as a hit from that side.
+    this.body.applyImpulse({ x: push.x * mass, y: push.y * mass, z: push.z * mass }, true);
+    this.body.applyTorqueImpulse({ x: push.z * mass * 0.3, y: 0, z: -push.x * mass * 0.3 }, true);
+    this.ride.hurt(harm);
   }
 
   /** Puts the car on a lane, already moving. */
@@ -140,7 +194,10 @@ export class TrafficCar {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.speed = speed;
     this.body.setLinvel({ x: spot.dx * speed, y: 0, z: spot.dz * speed }, true);
-    this.health = 1;
+    this.ride.renew();
+    this.ride.occupant = 'stranger';
+    this.ride.face += 7;
+    this.home = null;
     this.shift = this.dodge = this.bend = this.accel = this.wantedAccel = this.hit = 0;
     this.takeWheel();
     this.copyBody();
@@ -426,6 +483,8 @@ export class TrafficCar {
     this.previousPosition.copy(this.position);
     this.previousRotation.copy(this.rotation);
     this.time += TICK;
+    this.exploded = this.ride.tick(TICK) === 'exploded';
+    if (this.ride.burning && (this.state === 'driving' || this.state === 'backing')) this.letGo();
     if (this.state === 'driving') {
       const step = D.jerk * TICK;
       this.accel += MathUtils.clamp(this.wantedAccel - this.accel, -step, step * 0.5);
@@ -472,13 +531,15 @@ export class TrafficCar {
 
   /** After world.step(): follow the track, or notice that something hit the car. */
   read(): void {
+    this.hit = 0;
+    if (this.body.isSleeping()) return;
     this.copyBody();
     const x = this.velocity.x - this.sent.x;
     const z = this.velocity.z - this.sent.z;
     this.hit = Math.hypot(x, z);
     if (this.hit > D.crash) {
       this.hitFrom.set(x / this.hit, 0, z / this.hit);
-      this.health = Math.max(0, this.health - 0.0024 * this.hit * this.hit);
+      this.ride.hurt(0.0024 * this.hit * this.hit);
       this.letGo();
       return;
     }
@@ -514,6 +575,12 @@ export class TrafficCar {
     if (!resting) {
       if (this.time < 15) return;
     } else if (this.time < 2.2 + this.temper) return;
+    if (this.ride.occupant === null && this.health > 0.55 && this.upright > 0.95) {
+      this.state = 'parked';
+      this.time = 0;
+      this.braking = false;
+      return;
+    }
     let best: Track | null = null;
     let offset = 0;
     let along = 0;
@@ -531,7 +598,7 @@ export class TrafficCar {
         offset = (this.position.x - p.x) * p.dz - (this.position.z - p.z) * p.dx;
       }
     }
-    if (!best) {
+    if (!best || this.ride.occupant === null) {
       this.state = 'wrecked';
       return;
     }

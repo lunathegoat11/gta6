@@ -1,41 +1,34 @@
 import { Vector3 } from 'three';
 import { createWorld } from '../src/core/physics';
-import { Player } from '../src/player/player';
-import { Traffic } from '../src/traffic/traffic';
-import { Car } from '../src/vehicle/car';
+import { Simulation } from '../src/simulation';
 import { layOutBlock } from '../src/world/block';
-import { Props } from '../src/world/props';
 
 const plan = layOutBlock(1987);
+export const MOVING = 24;
 
 /** The street as the game runs it, without drawing anything. */
-export async function trafficScene({ car: [x, z, heading] = [61, 29.4, Math.PI / 2], feet = [62, 0.2, 25.4], driving = false } = {}) {
+export async function trafficScene({
+  car: [x, z, heading] = [61, 29.4, Math.PI / 2], feet = [62, 0.2, 25.4], driving = false, size = MOVING,
+} = {}) {
   const world = await createWorld(plan.solids);
-  const props = new Props(world, plan.props);
-  const car = new Car(world, x!, z!, heading!);
-  const player = new Player(world, new Vector3(...feet));
-  const traffic = new Traffic(world, player, car, props);
-  const seen = { crashes: 0, struck: 0 };
+  const spawn = new Vector3(...feet);
+  const sim = new Simulation(world, plan, { spawn, car: { x: x!, z: z!, heading: heading! } }, { size });
+  const { props, car, player, traffic, people } = sim;
+  sim.driving = driving;
+  const seen = { crashes: 0, struck: 0, blasts: 0 };
   const command = { x: 0, z: 0, run: false };
+  const pedals = { throttle: 0, steer: 0, handbrake: false };
   const run = (seconds: number, each?: (tick: number) => void) => {
     for (let i = 0; i < seconds * 60; i++) {
       each?.(i);
-      if (!driving) player.tick(command);
-      car.tick();
-      props.tick(car);
-      traffic.tick(driving);
-      const runner = driving || player.posture === 'down' || player.posture === 'out' ? null : traffic.hitting(player);
-      if (runner) {
-        seen.struck++;
-        player.struck(runner.velocity);
-      }
-      world.step();
-      car.read();
-      props.read();
-      traffic.read();
+      sim.tick(command, pedals);
       props.draw(1);
+      if (sim.struckBy) seen.struck++;
       seen.crashes += traffic.crashes.length;
+      seen.blasts += sim.blasts.length;
     }
   };
-  return { world, props, car, player, traffic, seen, command, run };
+  /** Cars with somewhere to be, as opposed to those parked at the curb. */
+  const drivers = traffic.cars.slice(0, size);
+  return { sim, world, props, car, player, traffic, people, drivers, seen, command, pedals, run };
 }

@@ -1,0 +1,241 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
+import { Vector3, type InstancedMesh } from 'three';
+import { TICK } from './core/physics';
+import { People } from './people/people';
+import { Player, type Command } from './player/player';
+import { Traffic, type ParkedPlan } from './traffic/traffic';
+import type { TrafficCar } from './traffic/trafficCar';
+import { distanceTo, exitBeside } from './vehicle/beside';
+import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
+import type { Ride } from './vehicle/ride';
+import { Props, type PropPlan } from './world/props';
+import type { ShapeBatch } from './world/shapeBatch';
+
+const DOOR_REACH = 1.9; // how close to a car's side you must be to get in
+const EXIT_SPEED = 3; // faster than this, getting out means bailing out
+const GRAB_SPEED = 4; // the fastest a car may go for someone to get its door open
+const PULL_AT = 0.45; // seconds into a theft when the driver comes out
+const EMPTY_CAR = 0.4; // seconds it takes to get into one nobody sits in
+const FULL_CAR = 1.05;
+const BLAST = 11; // metres an explosion reaches
+
+export interface Plan { props: PropPlan[]; parked: ParkedPlan[] }
+
+interface Theft { target: TrafficCar; time: number; from: Vector3; door: Vector3; side: number; occupied: boolean }
+
+/** Everything that happens on the street, with no drawing. The game and the tests run the same one. */
+export class Simulation {
+  readonly props: Props;
+  readonly player: Player;
+  readonly car: Car;
+  readonly traffic: Traffic;
+  readonly people: People;
+  driving = false;
+  /** Explosions this tick, at road level. */
+  readonly blasts: { at: Vector3; ride: Ride }[] = [];
+  /** Velocity of a car that ran the player over this tick. */
+  struckBy: Vector3 | null = null;
+  /** The car the player is climbing into. */
+  theft: Theft | null = null;
+  private own: Ride;
+  private push = new Vector3();
+
+  constructor(
+    readonly world: RAPIER.World, plan: Plan, private place: { spawn: Vector3; car: { x: number; z: number; heading: number } },
+    { size = 24, meshes }: { size?: number; meshes?: Map<ShapeBatch, InstancedMesh> } = {},
+  ) {
+    this.props = new Props(world, plan.props, meshes);
+    this.player = new Player(world, place.spawn);
+    this.car = new Car(world, place.car.x, place.car.z, place.car.heading);
+    this.own = this.car.ride;
+    this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked);
+    this.people = new People(world, this.traffic, this.car);
+  }
+
+  /** The car whose door the player can reach, or null. */
+  carInReach(): Car | TrafficCar | null {
+    const { player, car } = this;
+    if (this.driving || this.theft || player.posture !== 'up') return null;
+    let nearest = DOOR_REACH;
+    let found: Car | TrafficCar | null = null;
+    const consider = (c: Car | TrafficCar, road: number, upright: boolean) => {
+      if (c.ride.burnt || c.ride.burning || !upright || c.velocity.length() > GRAB_SPEED || Math.abs(player.feet.y - road) > 1.6) return;
+      const d = distanceTo(c.position, c.forward, c.halfWidth, c.halfLength, player.feet);
+      if (d >= nearest) return;
+      nearest = d;
+      found = c;
+    };
+    consider(car, car.position.y - RIDE, true);
+    for (const c of this.traffic.cars) consider(c, c.position.y, c.upright > 0.8);
+    return found;
+  }
+
+  /** Gets into the car in reach: at once if it is the player's, else by stealing it. */
+  enter(pedals: Pedals): void {
+    const target = this.carInReach();
+    if (!target) return;
+    if (target === this.car) return this.sitDown(pedals);
+    const t = target as TrafficCar;
+    const { player } = this;
+    // From whichever side the player stands on.
+    const side = (player.feet.x - t.position.x) * t.forward.z - (player.feet.z - t.position.z) * t.forward.x < 0 ? -1 : 1;
+    const heading = Math.atan2(t.forward.x, t.forward.z);
+    const middle = t.position.clone().setY(t.position.y + RIDE);
+    const door = exitBeside(this.world, t.body, middle, heading, t.halfWidth, t.halfLength, player.shape, player.centreHeight, side)
+      ?? player.feet.clone();
+    t.hold();
+    this.theft = { target: t, time: 0, from: player.feet.clone(), door, side, occupied: t.ride.occupant !== null };
+  }
+
+  private tickTheft(theft: Theft, pedals: Pedals): void {
+    const { player } = this;
+    const { target, from, door } = theft;
+    const before = theft.time;
+    theft.time += TICK;
+    const way = Math.min(1, theft.time / 0.35);
+    const ease = way * way * (3 - 2 * way);
+    player.slideTo(from.x + (door.x - from.x) * ease, from.y + (door.y - from.y) * ease, from.z + (door.z - from.z) * ease);
+    if (way === 1) {
+      // Standing still, but turned to the car.
+      player.velocity.copy(target.position).sub(player.feet).setY(0).normalize();
+      player.actual.set(0, 0);
+    }
+    player.reaching = ease;
+    if (theft.occupied && before < PULL_AT && theft.time >= PULL_AT && !this.people.leave(target, true, theft.side)) {
+      target.ride.occupant = null; // boxed in: they slip out the other side unseen
+    }
+    if (theft.time < (theft.occupied ? FULL_CAR : EMPTY_CAR)) return;
+    this.theft = null;
+    this.swapWith(target);
+    this.sitDown(pedals);
+  }
+
+  /** The player's car becomes the other one, and the one they had is left standing where it was. */
+  private swapWith(t: TrafficCar): void {
+    const { car } = this;
+    const [mine, theirs] = [car.ride, t.ride];
+    const up = new Vector3(0, RIDE, 0).applyQuaternion(car.rotation);
+    const left = { at: car.position.clone().sub(up), turn: car.rotation.clone(), v: car.velocity.clone() };
+    const taken = { at: t.position.clone(), turn: t.rotation.clone(), v: t.velocity.clone() };
+    taken.at.add(new Vector3(0, RIDE, 0).applyQuaternion(taken.turn));
+    t.refit(mine);
+    t.park(left.at, left.turn, left.v);
+    car.refit(theirs);
+    car.setPose(taken.at, taken.turn, taken.v);
+  }
+
+  private sitDown(pedals: Pedals): void {
+    this.driving = true;
+    this.player.hide();
+    this.car.driver = pedals;
+    this.car.ride.occupant = 'player';
+  }
+
+  /** Gets out, or jumps out if the car is moving. */
+  leave(): 'blocked' | 'out' | 'bailed' {
+    const { car, player } = this;
+    const spot = car.findExit(player.shape, player.centreHeight);
+    if (!spot) return 'blocked';
+    this.driving = false;
+    car.ride.occupant = null;
+    if (car.velocity.length() <= EXIT_SPEED) {
+      car.driver = null;
+      player.placeAt(spot);
+      return 'out';
+    }
+    // Thrown clear to the side; the car rolls on without a driver.
+    car.driver = ROLLING;
+    const jump = spot.clone().sub(car.position).setY(0).normalize().multiplyScalar(2.6);
+    jump.addScaledVector(car.velocity, 0.92).setY(Math.max(1.6, car.velocity.y));
+    player.bailOut(spot, jump);
+    return 'bailed';
+  }
+
+  /** Puts the street back as it was. On foot, the player's first car comes back to the curb too. */
+  reset(): void {
+    const { car, player, place } = this;
+    this.theft = null;
+    this.people.reset();
+    if (!this.driving && Math.hypot(player.feet.x - place.car.x, player.feet.z - place.car.z) > 3) {
+      const old = this.traffic.cars.find((c) => c.ride === this.own);
+      if (old) this.swapWith(old);
+      car.driver = null;
+      car.placeAt(place.car.x, 1, place.car.z, place.car.heading);
+    }
+    this.traffic.reset();
+    this.props.reset(this.driving ? [car.position] : [car.position, player.feet]);
+  }
+
+  /** One physics tick. */
+  tick(command: Command, pedals: Pedals): void {
+    const { player, car, props, traffic, people, world } = this;
+    this.blasts.length = 0;
+    this.struckBy = null;
+    if (this.theft) this.tickTheft(this.theft, pedals);
+    else if (!this.driving) player.tick(command);
+    player.recover();
+    if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
+    car.tick();
+    props.tick(car);
+    traffic.tick(this.driving);
+    people.tick(this.driving ? car.position : player.feet);
+    if (!this.driving && player.posture !== 'down' && player.posture !== 'out') {
+      const runner = traffic.hitting(player);
+      if (runner) {
+        this.theft = null;
+        this.struckBy = runner.velocity.clone();
+        player.struck(runner.velocity);
+      }
+    }
+    if (car.exploded) this.explode(car);
+    for (const c of traffic.cars) if (c.exploded) this.explode(c);
+    world.step();
+    car.read();
+    props.read();
+    traffic.read();
+  }
+
+  /** Throws and hurts everything near a car that blew up. */
+  private explode(source: Car | TrafficCar): void {
+    const { player, car, traffic, props, people } = this;
+    const at = source.position.clone();
+    if (source === car) at.y -= RIDE;
+    this.blasts.push({ at, ride: source.ride });
+    if (source === car && this.driving) {
+      // Too late to get out.
+      this.driving = false;
+      car.driver = null;
+      player.placeAt(at.clone().setY(at.y + 1.2));
+      player.knockDown(new Vector3(car.velocity.x, 9, car.velocity.z), 1);
+    }
+    source.ride.occupant = null;
+    const shove = (to: Vector3, most: number): number => {
+      this.push.copy(to).sub(at).setY(0);
+      const far = this.push.length();
+      const force = Math.max(0, 1 - far / BLAST);
+      if (far > 0.1) this.push.multiplyScalar((force * most) / far);
+      this.push.y = force * most * 0.55;
+      return force;
+    };
+    for (const c of [car, ...traffic.cars]) {
+      if (c === source) {
+        c.blast(this.push.set(0, 5.5, 0), 1);
+        // Never straight up: one corner goes first.
+        c.body.setAngvel({ x: 1.6, y: 0.5, z: 1.1 }, true);
+        continue;
+      }
+      const force = shove(c.position, 8);
+      if (force > 0) c.blast(this.push, force * 0.75);
+    }
+    props.blast(at, BLAST);
+    const everyone = people.all.filter((p) => p.active).map((p) => p.body);
+    if (!this.driving) everyone.push(player);
+    for (const p of everyone) {
+      if (p.posture === 'down' || p.posture === 'out') continue;
+      const force = shove(p.feet, 12);
+      if (force <= 0) continue;
+      if (p === player) this.theft = null;
+      p.knockDown(this.push.clone().setY(2 + force * 5), force * 1.1);
+    }
+  }
+}

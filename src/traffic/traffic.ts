@@ -7,26 +7,40 @@ import type { Props } from '../world/props';
 import { Random } from '../world/random';
 import { layOutRoads, type Spot, type Track } from './roads';
 import { createSignals, type Signal } from './signals';
-import { TrafficCar, type CarKind, type Obstacle } from './trafficCar';
+import { distanceTo, edgeToward } from '../vehicle/beside';
+import { Ride, TAXI, type CarKind } from '../vehicle/ride';
+import { TrafficCar, type Obstacle } from './trafficCar';
 
 const LOOK_EVERY = 6; // ticks between one driver's looks at the road
 const FLEET: CarKind[] = ['sedan', 'cab', 'sedan', 'van', 'sedan', 'cab'];
+const PAINT = [0x33527a, 0x8d3a30, 0xc9ccce, 0x35383d, 0x5b7163, 0xd8d2c2, 0x6a4a5e];
+const LEFT_FOR = 60; // seconds before a car the player abandoned may disappear
 const spot: Spot = { x: 0, z: 0, dx: 0, dz: 0 };
+
+/** A car along the curb as the city builder describes it. */
+export interface ParkedPlan { x: number; z: number; heading: number; kind: CarKind; color: number }
+
+/** Anyone on foot whom drivers should look out for. */
+export interface Walker { feet: Vector3; velocity: Vector3 }
 
 /** A traffic car was hit this tick. */
 export interface TrafficCrash {
+  car: TrafficCar;
+  spread: number;
   point: Vector3;
   direction: Vector3;
   velocity: Vector3;
   strength: number;
 }
 
-/** All cars driven by the game, the lights they obey, and what they can see. */
+/** All cars but the player's, moving or parked, the lights they obey, and what they can see. */
 export class Traffic {
   readonly cars: TrafficCar[] = [];
   readonly signals: Signal[] = createSignals();
   /** Emptied at the start of each tick. */
   readonly crashes: TrafficCrash[] = [];
+  /** People other than the player who are out on the street right now. */
+  readonly walkers: Walker[] = [];
   readonly lanes: Track[];
   private tracks: Track[];
   private rnd = new Random(505);
@@ -36,10 +50,19 @@ export class Traffic {
   private sinceTidy = 0;
   private facing = new Vector3();
 
-  constructor(world: RAPIER.World, private player: Player, private playerCar: Car, private props: Props, size = 24) {
+  constructor(world: RAPIER.World, private player: Player, private playerCar: Car, private props: Props, size = 24, parked: readonly ParkedPlan[] = []) {
     ({ lanes: this.lanes, tracks: this.tracks } = layOutRoads(this.signals));
+    const calm = new Random(99);
+    parked.forEach(({ x, z, heading, kind, color }, i) => {
+      const car = new TrafficCar(world, new Ride(kind, color, null, i), calm);
+      car.home = { x, z, heading };
+      car.goHome();
+      this.cars.push(car);
+    });
     for (let i = 0; i < size; i++) {
-      const car = new TrafficCar(world, FLEET[i % FLEET.length]!, this.rnd);
+      const kind = FLEET[i % FLEET.length]!;
+      const color = kind === 'cab' ? TAXI : kind === 'van' && i % 4 !== 1 ? 0xd9d8d2 : PAINT[(i * 5) % PAINT.length]!;
+      const car = new TrafficCar(world, new Ride(kind, color, 'stranger', i), this.rnd);
       this.listObstacles(true);
       const place = this.freeSpot(() => true);
       if (!place) {
@@ -49,6 +72,7 @@ export class Traffic {
       car.place(place.track, place.s, place.track.limit * 0.7);
       this.cars.push(car);
     }
+    this.cars.push(...this.cars.splice(0, parked.length)); // moving ones first
   }
 
   /** One physics tick, before world.step(). driving says whether the player sits in their car. */
@@ -72,9 +96,14 @@ export class Traffic {
     for (const car of this.cars) {
       car.read();
       if (car.hit < 1.8) continue;
+      // If it was the player's car, that knows exactly where they touched.
+      const touch = this.playerCar.impacts.find(
+        (i) => distanceTo(car.position, car.forward, car.halfWidth, car.halfLength, i.point) < 0.3,
+      );
+      const point = touch?.point.clone()
+        ?? edgeToward(car.position, car.forward, car.halfWidth, car.halfLength, car.hitFrom, -1).setY(car.position.y + 0.6);
       this.crashes.push({
-        point: car.position.clone().addScaledVector(car.hitFrom, -1.4).setY(car.position.y + 0.6),
-        direction: car.hitFrom.clone(), velocity: car.velocity.clone(), strength: car.hit,
+        car, point, direction: car.hitFrom.clone(), velocity: car.velocity.clone(), strength: car.hit, spread: touch?.spread ?? 0.35,
       });
     }
   }
@@ -123,23 +152,13 @@ export class Traffic {
       this.add(player.feet.x, player.feet.z, 0.45, v, player, false);
       this.add(player.feet.x, player.feet.z, 0.45, v, player, false, 0.6);
     }
+    for (const w of this.walkers) this.add(w.feet.x, w.feet.z, 0.45, w.velocity, w, false);
     for (const f of this.props.footprints()) this.add(f.x, f.z, f.r, null, null, true);
   }
 
-  /** A traffic car running into the player on foot this tick, if any. */
-  hitting(player: Player): TrafficCar | null {
-    for (const car of this.cars) {
-      const speed = Math.hypot(car.velocity.x, car.velocity.z);
-      if (speed < 2.5) continue;
-      const x = player.feet.x - car.position.x;
-      const z = player.feet.z - car.position.z;
-      if (Math.abs(player.feet.y - car.position.y) > 1.1) continue; // jumped clear, or standing on it
-      const along = x * car.forward.x + z * car.forward.z;
-      const across = x * car.forward.z - z * car.forward.x;
-      if (Math.abs(across) > car.halfWidth + 0.3 || Math.abs(along) > car.halfLength + 0.35 + speed * TICK) continue;
-      if (x * car.velocity.x + z * car.velocity.z > 0) return car;
-    }
-    return null;
+  /** A traffic car running into someone on foot this tick, if any. */
+  hitting(person: { feet: Vector3 }): TrafficCar | null {
+    return this.cars.find((car) => runsInto(car, car.position.y, person.feet)) ?? null;
   }
 
   /** Room for one more car on a random lane that passes the test. */
@@ -177,19 +196,51 @@ export class Traffic {
       const far = Math.hypot(dx, dz);
       return far > 45 && (dx * this.facing.x + dz * this.facing.z < 0.2 * far || far > 170);
     };
-    const car = this.cars.find((c) => (c.state === 'wrecked' || c.stuckFor > 25) && unseen(c.position.x, c.position.z));
+    const car = this.cars.find((c) => this.outOfPlace(c) && unseen(c.position.x, c.position.z));
     if (car) this.replace(car, unseen);
   }
 
-  /** Puts every wreck back on the road at once. */
+  private outOfPlace(c: TrafficCar): boolean {
+    if (c.ride.burning && !c.ride.burnt) return false;
+    if (c.state === 'wrecked' || c.stuckFor > 25) return true;
+    if (c.state !== 'parked') return false;
+    return c.home ? Math.hypot(c.position.x - c.home.x, c.position.z - c.home.z) > 1 : c.time > LEFT_FOR;
+  }
+
+  /** Puts every wreck back on the road, and every parked car back at the curb, at once. */
   reset(): void {
-    for (const car of this.cars) if (car.state !== 'driving') this.replace(car, () => true);
+    for (const car of this.cars) if (car.home || car.state !== 'driving') this.replace(car, () => true);
   }
 
   private replace(car: TrafficCar, allowed: (x: number, z: number) => boolean): void {
+    if (car.home) {
+      const { x, z } = car.home;
+      if (!allowed(x, z)) return;
+      for (let k = 0; k < this.count; k++) {
+        const o = this.obstacles[k]!;
+        if (o.owner !== car && Math.hypot(o.x - x, o.z - z) < 2.4) return;
+      }
+      car.goHome();
+      return;
+    }
     const place = this.freeSpot(allowed);
     if (!place) return;
     car.place(place.track, place.s, place.track.limit * 0.6);
     this.add(car.position.x, car.position.z, 2.5, car.velocity, car, false);
   }
+}
+
+interface Moving { position: Vector3; velocity: Vector3; forward: Vector3; halfWidth: number; halfLength: number }
+
+/** Whether a car is about to hit someone standing at feet. road is the height of its wheels. */
+export function runsInto(car: Moving, road: number, feet: Vector3): boolean {
+  const speed = Math.hypot(car.velocity.x, car.velocity.z);
+  if (speed < 2.5) return false;
+  const x = feet.x - car.position.x;
+  const z = feet.z - car.position.z;
+  if (Math.abs(feet.y - road) > 1.1) return false; // jumped clear, or standing on it
+  const along = x * car.forward.x + z * car.forward.z;
+  const across = x * car.forward.z - z * car.forward.x;
+  if (Math.abs(across) > car.halfWidth + 0.3 || Math.abs(along) > car.halfLength + 0.35 + speed * TICK) return false;
+  return x * car.velocity.x + z * car.velocity.z > 0;
 }

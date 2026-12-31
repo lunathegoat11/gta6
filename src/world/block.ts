@@ -3,6 +3,8 @@ import {
   Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry,
 } from 'three';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
+import type { ParkedPlan } from '../traffic/traffic';
+import { TAXI } from '../vehicle/ride';
 import { STOP_ON_AVENUE, STOP_ON_STREET } from '../traffic/roads';
 import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } from './grid';
 import type { SignalLamp, PropKind, PropPlan } from './props';
@@ -20,7 +22,6 @@ const BRICK = [0x8f4a3a, 0xa65f47, 0x7a3f35, 0xb58a68, 0xc2a583, 0x6d5148, 0x9c7
 const STONE = [0xb9b2a4, 0x9da3a8, 0xc9bfae, 0x858b92];
 const WINDOW = [0x2b3a48, 0x35485a, 0x223040, 0x44586a];
 const PAINT = [0x2f4b6e, 0x8b2f2a, 0xcfd2d4, 0x2b2d31, 0x54685a, 0xdedacf];
-const CAB = 0xf0b323;
 
 const lambert = (flatShading = false) => new MeshLambertMaterial({ flatShading });
 
@@ -41,6 +42,7 @@ class BlockBuilder {
   signs = new SignBatch();
   solids: Solid[] = [];
   props: PropPlan[] = [];
+  parked: ParkedPlan[] = [];
   nextShop = 0;
 
   constructor(private rnd: Random) {}
@@ -317,13 +319,13 @@ class BlockBuilder {
           this.post(x, CURB, curb, 0.2, 5.6);
           this.loose.boxes.stand(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, metal);
           this.block(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, THIN);
-          this.loose.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, CAB);
+          this.loose.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, TAXI);
           this.block(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, THIN);
           // Avenue drivers come from the south on the east side and from the north on the west side.
           lights(x + end * 4.6, 5.38, curb + end * 0.2, true);
           if (end === side) {
             // Only these two corners have a side street running up to them.
-            this.loose.boxes.stand(x - end * 0.15, 3, curb + side * 0.3, 0.4, 1.1, 0.4, CAB);
+            this.loose.boxes.stand(x - end * 0.15, 3, curb + side * 0.3, 0.4, 1.1, 0.4, TAXI);
             lights(x - end * 0.35, 3.88, curb + side * 0.3, false);
           }
         });
@@ -360,32 +362,16 @@ class BlockBuilder {
     this.block(x, CURB, z + 2.5, 1.9, 1.1, 0.1, THIN);
   }
 
-  /** A parked car: simpler than the one you drive, but heavy, and it can be shunted. */
+  /** A parked car, facing along the traffic beside it. */
   car(x: number, z: number, alongZ: boolean, color: number): void {
-    this.prop('car', x, 0, z, () => this.carShapes(x, z, alongZ, color));
-  }
-
-  private carShapes(x: number, z: number, alongZ: boolean, color: number): void {
-    const { boxes, cylinders } = this.loose;
-    const y = alongZ ? Math.PI / 2 : 0;
-    const at = (f: number, s: number): [number, number] => (alongZ ? [x + s, z - f] : [x + f, z + s]);
-    boxes.stand(x, 0.35, z, 4.5, 0.65, 1.8, color, { y });
-    const [cx, cz] = at(-0.25, 0);
-    // Reaches the road, so feet cannot slide under the bumper.
-    this.block(x, 0, z, alongZ ? 1.8 : 4.5, 1, alongZ ? 4.5 : 1.8);
-    this.block(cx, 1, cz, alongZ ? 1.6 : 2.3, 0.58, alongZ ? 2.3 : 1.6);
-    boxes.stand(cx, 1, cz, 2.3, 0.55, 1.6, 0x1f2830, { y });
-    boxes.stand(cx, 1.5, cz, 2, 0.08, 1.55, color, { y });
-    if (color === CAB) boxes.stand(cx, 1.58, cz, 0.3, 0.2, 0.8, 0xf6f1df, { y });
-    for (const f of [-1.4, 1.4]) for (const s of [-0.82, 0.82]) {
-      const [wx, wz] = at(f, s);
-      cylinders.add(wx, 0.34, wz, 0.68, 0.24, 0.68, 0x17181a, { y, x: Math.PI / 2 });
-    }
+    const heading = alongZ ? (x > 0 ? Math.PI : 0) : (z > 0 ? 1 : -1) * (Math.PI / 2);
+    const kind = color === TAXI ? 'cab' : this.parked.length % 4 === 1 ? 'coupe' : 'sedan';
+    this.parked.push({ x, z, heading, kind, color });
   }
 
   parkedCars(): void {
     const { rnd } = this;
-    const color = () => (rnd.chance(0.22) ? CAB : rnd.pick(PAINT));
+    const color = () => (rnd.chance(0.22) ? TAXI : rnd.pick(PAINT));
     for (const side of [-1, 1]) {
       for (let x = -55; x <= 55; x += 5.8) {
         // Keep the hydrant clear, as a real street would.
@@ -432,5 +418,5 @@ export function createBlock(seed: number) {
   // Props need to find the drawn copy that belongs to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build()] as const));
   group.add(...looseMeshes.values());
-  return { group, solids: b.solids, props: b.props, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)! };
+  return { group, solids: b.solids, props: b.props, parked: b.parked, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)! };
 }

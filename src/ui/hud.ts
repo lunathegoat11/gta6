@@ -1,6 +1,6 @@
 const HELP = {
   walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'],
-    ['E', 'get in the car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
+    ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   fly: [['Mouse', 'look'], ['W A S D', 'fly'], ['E', 'up'], ['Q', 'down'], ['Shift', 'faster'],
@@ -22,10 +22,12 @@ export function addHud(root: HTMLElement) {
   const prompt = add('prompt');
   const body = add('body');
   body.innerHTML = 'You<div class="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
+  const warning = add('warning');
+  warning.setAttribute('role', 'alert');
   const blackout = add('blackout');
   blackout.textContent = 'Out cold';
   speed.innerHTML = '<b>0</b> mph<div class="health" role="meter" aria-label="Car condition" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
-  speed.hidden = prompt.hidden = true;
+  speed.hidden = prompt.hidden = warning.hidden = true;
   const digits = speed.querySelector('b')!;
   const meter = (parent: HTMLElement) => {
     const gauge = parent.querySelector<HTMLElement>('.health')!;
@@ -70,6 +72,11 @@ export function addHud(root: HTMLElement) {
       setCarMeter(car);
       setBodyMeter(player);
       if (body.hidden !== player >= 1) body.hidden = player >= 1;
+    },
+    /** A line that can't be missed; an empty string hides it. */
+    setWarning(text: string): void {
+      if (warning.textContent !== text) warning.textContent = text;
+      if (warning.hidden !== !text) warning.hidden = !text;
     },
     /** Fades to black while the player is unconscious. */
     setOut(out: boolean): void {

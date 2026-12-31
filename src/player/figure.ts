@@ -1,24 +1,28 @@
 import {
-  BoxGeometry, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3,
+  BufferGeometry, CapsuleGeometry, CircleGeometry, Group, LatheGeometry, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Look } from '../people/looks';
+import { paint } from '../vehicle/shapes';
 import { HEIGHT, RUN_SPEED, WALK_SPEED, type Player } from './player';
 import { LYING } from './tumble';
 
-const COAT = 0x44613f;
-const SKIN = 0xb07a55;
-const JEANS = 0x2c3650;
-const BEANIE = 0xd9632b;
-const SHOE = 0xe8e2d2;
-
 const UP = new Vector3(0, 1, 0);
 const HALF = HEIGHT / 2;
+const cloth = new MeshLambertMaterial({ vertexColors: true });
 
-const cube = new BoxGeometry();
+/** A turned shape with rounded ends: [height, radius] from the bottom up, flattened front to back by depth. */
+function turned(color: number, profile: [number, number][], depth = 1, sides = 14): BufferGeometry {
+  return paint(new LatheGeometry(profile.map(([y, r]) => new Vector2(Math.max(r, 0.001), y)), sides).scale(1, 1, depth), color);
+}
 
-function part(parent: Group, color: number, w: number, h: number, d: number, y: number, z = 0): void {
-  const mesh = new Mesh(cube, new MeshLambertMaterial({ color }));
-  mesh.scale.set(w, h, d);
-  mesh.position.set(0, y, z);
+function ball(color: number, x: number, y: number, z: number, w: number, h: number, d: number): BufferGeometry {
+  return paint(new SphereGeometry(1, 14, 10).scale(w, h, d).translate(x, y, z), color);
+}
+
+function part(parent: Group, shapes: BufferGeometry[]): void {
+  const mesh = new Mesh(mergeGeometries(shapes), cloth);
   mesh.receiveShadow = true;
   parent.add(mesh);
 }
@@ -30,7 +34,42 @@ function joint(parent: Group, x: number, y: number): Group {
   return g;
 }
 
-/** Blocky stand-in body, 1.78 m tall, animated in code. It faces +z. */
+function darker(color: number, share: number): number {
+  const c = (shift: number) => Math.round(((color >> shift) & 255) * share) << shift;
+  return c(16) | c(8) | c(0);
+}
+
+function headShapes({ skin, hair, hat }: Look): BufferGeometry[] {
+  const shapes = [
+    turned(skin, [[1.42, 0.062], [1.5, 0.054], [1.56, 0.056]], 1, 10),
+    ball(skin, 0, 1.655, 0.005, 0.083, 0.112, 0.1),
+    ball(skin, 0, 1.6, 0.03, 0.06, 0.06, 0.067), // jaw
+    ball(darker(skin, 0.86), 0, 1.638, 0.104, 0.014, 0.022, 0.02), // nose
+    ball(darker(skin, 0.62), 0, 1.594, 0.09, 0.024, 0.006, 0.008), // mouth
+  ];
+  for (const s of [-1, 1]) {
+    shapes.push(
+      ball(darker(skin, 0.92), s * 0.083, 1.65, 0, 0.012, 0.028, 0.018),
+      ball(0x17120f, s * 0.034, 1.664, 0.092, 0.011, 0.009, 0.008),
+      ball(darker(hair, 0.7), s * 0.035, 1.688, 0.093, 0.02, 0.005, 0.007),
+    );
+  }
+  const cap = new SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  if (hat) {
+    shapes.push(
+      paint(cap.scale(0.098, 0.1, 0.112).translate(0, 1.692, 0), hair),
+      turned(darker(hair, 0.82), [[1.672, 0.095], [1.676, 0.103], [1.705, 0.103], [1.712, 0.095]], 1.13, 16),
+    );
+  } else {
+    shapes.push(
+      paint(cap.scale(0.092, 0.092, 0.108).rotateX(-0.28).translate(0, 1.685, -0.008), hair),
+      ball(hair, 0, 1.65, -0.045, 0.086, 0.085, 0.068),
+    );
+  }
+  return shapes;
+}
+
+/** A person 1.78 m tall with jointed limbs, animated in code. It faces +z. */
 export class Figure {
   readonly root = new Group();
   readonly shadow: Mesh;
@@ -49,26 +88,35 @@ export class Figure {
   private lying = new Quaternion();
   private middle = new Vector3();
 
-  constructor(facing: number) {
+  constructor(facing: number, look: Look) {
     this.facing = facing;
     this.root.add(this.body);
-    part(this.body, COAT, 0.44, 0.6, 0.25, 1.17);
-    part(this.body, 0x38502f, 0.46, 0.09, 0.27, 0.88);
-    part(this.body, SKIN, 0.12, 0.1, 0.12, 1.5);
-    part(this.body, SKIN, 0.21, 0.24, 0.23, 1.62);
-    part(this.body, 0x7d5238, 0.05, 0.05, 0.05, 1.61, 0.13); // nose, so you can tell front from back
-    part(this.body, BEANIE, 0.24, 0.12, 0.26, 1.72);
+    const { coat, skin, pants, shoes } = look;
+    part(this.body, [
+      // An open jacket over a shirt, tied in slightly at the waist.
+      turned(coat, [[0.82, 0.15], [0.83, 0.176], [0.92, 0.168], [1.05, 0.162], [1.2, 0.183], [1.32, 0.194], [1.4, 0.165], [1.45, 0.1], [1.475, 0.06]], 0.62, 18),
+      turned(darker(coat, 0.7), [[1.42, 0.085], [1.49, 0.088], [1.5, 0.075]], 0.95, 14), // collar
+      turned(pants, [[0.78, 0.05], [0.8, 0.14], [0.88, 0.155], [0.93, 0.14]], 0.68, 16),
+      paint(new CapsuleGeometry(0.02, 0.42, 3, 8).scale(1, 1, 0.4).translate(0, 1.12, 0.112), darker(coat, 0.55)),
+      ...headShapes(look),
+    ]);
     for (const side of [-1, 1]) {
-      const hip = joint(this.body, side * 0.11, 0.88);
-      part(hip, JEANS, 0.17, 0.46, 0.19, -0.21);
+      const hip = joint(this.body, side * 0.09, 0.88);
+      part(hip, [turned(pants, [[-0.46, 0.03], [-0.44, 0.062], [-0.3, 0.07], [-0.1, 0.086], [0, 0.088], [0.05, 0.05]])]);
       const knee = joint(hip, 0, -0.42);
-      part(knee, JEANS, 0.15, 0.4, 0.17, -0.2);
-      part(knee, SHOE, 0.15, 0.09, 0.29, -0.415, 0.05);
-      const shoulder = joint(this.body, side * 0.285, 1.42);
-      part(shoulder, COAT, 0.13, 0.34, 0.16, -0.14);
-      const elbow = joint(shoulder, 0, -0.3);
-      part(elbow, COAT, 0.12, 0.26, 0.14, -0.12);
-      part(elbow, SKIN, 0.1, 0.1, 0.11, -0.29);
+      part(knee, [
+        turned(pants, [[-0.4, 0.05], [-0.39, 0.062], [-0.15, 0.064], [0, 0.064], [0.04, 0.03]]),
+        paint(new CapsuleGeometry(0.046, 0.15, 5, 12).rotateX(Math.PI / 2).scale(1, 0.82, 1).translate(0, -0.415, 0.055), shoes),
+        paint(new CapsuleGeometry(0.05, 0.16, 3, 12).rotateX(Math.PI / 2).scale(1, 0.3, 1).translate(0, -0.45, 0.055), darker(shoes, 0.55)),
+      ]);
+      const shoulder = joint(this.body, side * 0.196, 1.37);
+      part(shoulder, [turned(coat, [[-0.32, 0.03], [-0.3, 0.048], [-0.15, 0.05], [-0.02, 0.057], [0.025, 0.05], [0.045, 0.02]])]);
+      const elbow = joint(shoulder, 0, -0.29);
+      part(elbow, [
+        turned(coat, [[-0.24, 0.03], [-0.235, 0.044], [-0.1, 0.046], [0, 0.049], [0.035, 0.025]]),
+        ball(skin, 0, -0.285, 0.005, 0.026, 0.052, 0.038),
+        ball(skin, -side * 0.024, -0.268, 0.028, 0.011, 0.028, 0.013), // thumb
+      ]);
       this.hips.push(hip);
       this.knees.push(knee);
       this.shoulders.push(shoulder);
@@ -141,6 +189,8 @@ export class Figure {
       this.shoulders[i]!.rotation.x = Math.sin(phase) * swing * 0.9 + this.air * -0.5;
       this.shoulders[i]!.rotation.z = (i ? 1 : -1) * (0.06 + this.air * 0.5);
       this.elbows[i]!.rotation.x = -0.15 - walk * MathUtils.lerp(0.2, 1.3, running) - this.air * 0.4;
+      // Both hands out for a car door.
+      this.shoulders[i]!.rotation.x = MathUtils.lerp(this.shoulders[i]!.rotation.x, -1.25 - i * 0.25, player.reaching);
     });
     this.body.rotation.x = walk * running * 0.16;
     this.body.position.y = Math.abs(Math.cos(this.stride)) * walk * 0.05;

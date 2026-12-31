@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, MeshBasicMaterial, Vector3,
 } from 'three';
-import { WHEELS, type Car } from './car';
+import type { Car } from './car';
 
 const MAX = 3000; // pieces kept, several hundred metres of rubber
 const FADING = 200; // the oldest pieces thin out before they are reused
@@ -29,7 +29,7 @@ export class SkidMarks {
   private colors = new BufferAttribute(new Uint8Array(MAX * 4 * 4), 4, true).setUsage(DynamicDrawUsage);
   private next = 0;
   private used = 0;
-  private trails: Trail[] = WHEELS.map(() => ({
+  private trails: Trail[] = [0, 1, 2, 3].map(() => ({
     active: false, point: new Vector3(), left: new Vector3(), right: new Vector3(), alpha: 0,
   }));
   private at = new Vector3();
@@ -59,7 +59,7 @@ export class SkidMarks {
 
   /** Call once per physics tick, after the car has moved. */
   record(car: Car): void {
-    WHEELS.forEach((_, i) => {
+    car.wheels.forEach((_, i) => {
       const trail = this.trails[i]!;
       const strength = car.skid[i]!;
       const contact = strength > 0.08 ? car.vehicle.wheelContactPoint(i) : null;
