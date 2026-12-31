@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, MeshLambertMaterial,
+  BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import { wheelShape } from '../vehicle/bodywork';
@@ -43,7 +43,7 @@ export class TrafficModel {
       this.group.add(mesh);
       return mesh;
     };
-    this.wheels = make(wheelShape(WHEEL, 14), new MeshLambertMaterial({ vertexColors: true }), cars.length * 4);
+    this.wheels = make(wheelShape(WHEEL, 14), new MeshStandardMaterial({ vertexColors: true }), cars.length * 4);
     this.lamps = make(new BoxGeometry(), new MeshBasicMaterial(), cars.length * LAMPS);
     for (let i = 0; i < cars.length * LAMPS; i++) this.lamps.setColorAt(i, BRAKE[0]);
     this.shadows = make(

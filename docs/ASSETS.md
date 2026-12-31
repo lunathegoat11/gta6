@@ -1,0 +1,19 @@
+# Where the art comes from
+
+Everything here is CC0 (free for any use, no credit needed) unless it says otherwise.
+
+| In the game | Source |
+| --- | --- |
+| `public/textures/sky.hdr` | Poly Haven, qwantani_puresky |
+| brick-red, brick-dark, brick-tan | Poly Haven, red_brick, red_brick_03, yellow_brick |
+| asphalt, pavement, stone, bark | Poly Haven, asphalt_02, concrete_pavement, beige_wall_001, bark_brown_02 |
+| `leaves.webp` | Drawn from single leaves in Poly Haven's island_tree_02 |
+| `street-kit.glb`: windows, doors, cornices, ledges | Poly Haven, modular_urban_apartments_facade |
+| fire escape, hydrant, trash can, trash bag, air conditioner | Poly Haven models of those names, thinned out in Blender |
+| shop fronts, awnings, wall panels, street lamp, traffic signal | Made for this game in Blender |
+| `trees.glb` | Made for this game in Blender |
+| `facade-*.webp` | Rendered in Blender from the pieces above, for buildings nobody gets close to |
+| `src/player/clips.json` | Mixamo. Not CC0: free to use in a game, not to hand out as files |
+
+`assets/blender/crosstown.blend` holds the kit, the trees and a test building. After exporting the kit again from Blender,
+run `node tools/clean-glb.mjs public/models/street-kit.glb`.

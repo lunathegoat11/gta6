@@ -144,11 +144,11 @@ export class Props {
   private matrix = new Matrix4();
   private one = new Vector3(1, 1, 1);
 
-  constructor(world: RAPIER.World, plans: PropPlan[], private meshes = new Map<ShapeBatch, InstancedMesh>()) {
+  constructor(world: RAPIER.World, plans: PropPlan[], private meshes = new Map<ShapeBatch, InstancedMesh[]>()) {
     this.world = world;
     this.all = plans.map((plan) => new Prop(world, plan));
     for (const p of this.all) this.byBody.set(p.body.handle, p);
-    for (const mesh of meshes.values()) {
+    for (const mesh of [...meshes.values()].flat()) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.frustumCulled = false; // its bounds change whenever something is knocked away
     }
@@ -306,10 +306,10 @@ export class Props {
   private place(p: Prop): void {
     const whole = new Matrix4().compose(this.at, this.turn, this.one);
     p.plan.parts.forEach(({ batch, from }, part) => {
-      const mesh = this.meshes.get(batch);
-      if (!mesh) return;
-      p.locals[part]!.forEach((local, i) => mesh.setMatrixAt(from + i, this.matrix.multiplyMatrices(whole, local)));
-      mesh.instanceMatrix.needsUpdate = true;
+      for (const mesh of this.meshes.get(batch) ?? []) {
+        p.locals[part]!.forEach((local, i) => mesh.setMatrixAt(from + i, this.matrix.multiplyMatrices(whole, local)));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     });
   }
 

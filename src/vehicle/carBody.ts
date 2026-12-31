@@ -1,43 +1,18 @@
-import {
-  BackSide, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PMREMGenerator, Scene, SphereGeometry,
-  Vector3, type BufferGeometry, type Texture, type WebGLRenderer,
-} from 'three';
+import { Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type BufferGeometry, type Texture } from 'three';
 import { bodyworkFor, driverShape, type Bodywork } from './bodywork';
 import { Dents } from './dents';
 import type { Occupant, Ride } from './ride';
 import { PLAYER_LOOK, strangerLook, type Look } from '../people/looks';
 
 const SHATTERS = 0.35; // health at which the windows go
-/** A plain sky over a street, blurred, for paint and glass to reflect. */
-export function streetReflection(renderer: WebGLRenderer): Texture {
-  const scene = new Scene();
-  const dome = new SphereGeometry(10, 32, 24);
-  const colors: number[] = [];
-  const p = dome.getAttribute('position');
-  const c = new Color();
-  for (let i = 0; i < p.count; i++) {
-    const up = p.getY(i) / 10;
-    // Bright sky, a pale band above the rooftops, dark buildings, then asphalt.
-    c.set(up > 0.55 ? 0x86aed0 : up > 0.22 ? 0xe9eef0 : up > 0 ? 0x5a544e : 0x2a2b2e);
-    if (up > 0.3 && p.getX(i) > 5 && p.getZ(i) > 2) c.setRGB(3.2, 2.7, 2);
-    colors.push(c.r, c.g, c.b);
-  }
-  dome.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  scene.add(new Mesh(dome, new MeshBasicMaterial({ vertexColors: true, side: BackSide })));
-  const maker = new PMREMGenerator(renderer);
-  const { texture } = maker.fromScene(scene, 0.03);
-  maker.dispose();
-  return texture;
-}
-
 /** Materials shared by every car, so fifty cars need a dozen of them and not two hundred. */
 class Finish {
   readonly glass: MeshStandardMaterial;
   readonly trim: MeshStandardMaterial;
-  readonly charred = new MeshLambertMaterial({ color: 0x1b1917 });
-  readonly sooty = new MeshLambertMaterial({ vertexColors: true, color: 0x2a2725 });
-  readonly cloth = new MeshLambertMaterial({ vertexColors: true });
-  private paints = new Map<number, MeshStandardMaterial>();
+  readonly charred = new MeshStandardMaterial({ color: 0x1b1917 });
+  readonly sooty = new MeshStandardMaterial({ vertexColors: true, color: 0x2a2725 });
+  readonly cloth = new MeshStandardMaterial({ vertexColors: true });
+  private paints = new Map<number, MeshPhysicalMaterial>();
   private people = new Map<Look, BufferGeometry>();
 
   constructor(private env: Texture | null) {
@@ -47,10 +22,13 @@ class Finish {
     this.trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, envMap: env, envMapIntensity: 0.8 });
   }
 
-  paint(color: number): MeshStandardMaterial {
+  paint(color: number): MeshPhysicalMaterial {
     let m = this.paints.get(color);
     if (!m) {
-      m = new MeshStandardMaterial({ color, vertexColors: true, roughness: 0.24, metalness: 0.32, envMap: this.env, envMapIntensity: 0.95 });
+      // Colored lacquer with flakes in it under a clear, glossy coat.
+      m = new MeshPhysicalMaterial({
+        color, vertexColors: true, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.06, envMap: this.env, envMapIntensity: 1,
+      });
       this.paints.set(color, m);
     }
     return m;

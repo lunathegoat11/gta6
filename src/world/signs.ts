@@ -1,4 +1,4 @@
-import { CanvasTexture, Mesh, MeshLambertMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Invented businesses: [name, background, lettering]. */
@@ -48,7 +48,7 @@ export class SignBatch {
     const map = new CanvasTexture(canvas);
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = 8;
-    const mesh = new Mesh(mergeGeometries(this.planes), new MeshLambertMaterial({ map }));
+    const mesh = new Mesh(mergeGeometries(this.planes), new MeshStandardMaterial({ map, roughness: 0.5 }));
     mesh.receiveShadow = true;
     return mesh;
   }

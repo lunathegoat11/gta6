@@ -62,7 +62,7 @@ export class Simulation {
 
   constructor(
     readonly world: RAPIER.World, plan: Plan, private place: { spawn: Vector3; car: { x: number; z: number; heading: number } },
-    { size = 24, meshes }: { size?: number; meshes?: Map<ShapeBatch, InstancedMesh> } = {},
+    { size = 24, meshes }: { size?: number; meshes?: Map<ShapeBatch, InstancedMesh[]> } = {},
   ) {
     this.props = new Props(world, plan.props, meshes);
     this.player = new Player(world, place.spawn);

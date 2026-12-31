@@ -1,7 +1,5 @@
-import {
-  BoxGeometry, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry,
-  Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry,
-} from 'three';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry } from 'three';
+import { BRICKS, FLOOR, SHOP, type Brick, type Look } from './look';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import type { ParkedPlan } from '../traffic/traffic';
 import { TAXI } from '../vehicle/ride';
@@ -15,30 +13,40 @@ import { SignBatch } from './signs';
 const SIDEWALK = 4.5;
 const CURB = 0.16;
 const ROW_DEPTH = 20;
-const FLOOR = 3.3;
-const SHOP = 4.4;
-
-const BRICK = [0x8f4a3a, 0xa65f47, 0x7a3f35, 0xb58a68, 0xc2a583, 0x6d5148, 0x9c7b62];
-const STONE = [0xb9b2a4, 0x9da3a8, 0xc9bfae, 0x858b92];
-const WINDOW = [0x2b3a48, 0x35485a, 0x223040, 0x44586a];
+const BAY = 3; // width the wall panels, windows and shop fronts were modelled at
+const MODELLED = 7; // storeys above the shops that get real windows
+/** Pieces that lie flat on a wall or behind glass and would only cast shadows on themselves. */
+const FLAT = /^(ledge|(red|dark|tan)_)/;
+const SHOP_PAINT = [0x18302a, 0x2a1d18, 0x14202e, 0x3a1414, 0x1b1c1f, 0x4a3a22, 0x25352a, 0x6b6558];
+const AWNING = [0x7a1f1c, 0x17402c, 0x1d3557, 0x2b2b2e, 0xb9a87f];
+/** Tints for the window frames and cornices, which are nearly black to begin with. */
+const TRIM = [[1.2, 1.2, 1.2], [6, 5.4, 4.4], [4.2, 4, 3.6], [2, 3, 2.4], [4.5, 2.6, 1.9]] as const;
 const PAINT = [0x2f4b6e, 0x8b2f2a, 0xcfd2d4, 0x2b2d31, 0x54685a, 0xdedacf];
 
-const lambert = (flatShading = false) => new MeshLambertMaterial({ flatShading });
+const SIGNAL = 0xc79a1c;
+const cube = () => new BoxGeometry();
 
 class BlockBuilder {
-  boxes = new ShapeBatch(new BoxGeometry(), lambert());
-  paint = new ShapeBatch(new BoxGeometry(), lambert(), false);
-  glass = new ShapeBatch(new PlaneGeometry(), lambert(), false);
-  cylinders = new ShapeBatch(new CylinderGeometry(0.5, 0.5, 1, 12), lambert());
-  cones = new ShapeBatch(new ConeGeometry(0.5, 1, 12), lambert());
-  blobs = new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true));
+  boxes = new ShapeBatch({ shape: cube, material: 'plain' });
+  paint = new ShapeBatch({ shape: cube, material: 'marking' }, false);
+  slabs = new ShapeBatch({ shape: cube, material: 'pavement' }, false);
+  staves = new ShapeBatch({ shape: () => new CylinderGeometry(0.5, 0.5, 1, 20), material: 'tank' });
+  cones = new ShapeBatch({ shape: () => new ConeGeometry(0.5, 1, 20), material: 'tank' });
+  blobs = new ShapeBatch({ shape: () => new IcosahedronGeometry(0.5, 2), material: 'plain' });
   /** Things that can be knocked over are kept apart, so the rest of the city never has to be updated. */
   loose = {
-    boxes: new ShapeBatch(new BoxGeometry(), lambert()),
-    cylinders: new ShapeBatch(new CylinderGeometry(0.5, 0.5, 1, 12), lambert()),
-    blobs: new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true)),
-    lamps: new ShapeBatch(new IcosahedronGeometry(0.5, 1), new MeshBasicMaterial(), false),
+    lamp: new ShapeBatch({ model: 'street_lamp' }),
+    pole: new ShapeBatch({ model: 'signal_pole' }),
+    head: new ShapeBatch({ model: 'signal_head' }),
+    hydrant: new ShapeBatch({ model: 'hydrant' }),
+    can: new ShapeBatch({ model: 'can' }),
+    bag: new ShapeBatch({ model: 'bag' }),
+    lamps: new ShapeBatch({ shape: () => new CylinderGeometry(0.5, 0.5, 1, 18), material: 'glow' }, false),
   };
+  /** Pieces of the street kit and picture-covered boxes, by name. */
+  private models = new Map<string, ShapeBatch>();
+  /** Looks have dice of their own, so changing them never moves anything one can bump into. */
+  private deco = new Random(77);
   signs = new SignBatch();
   solids: Solid[] = [];
   props: PropPlan[] = [];
@@ -46,6 +54,11 @@ class BlockBuilder {
   nextShop = 0;
 
   constructor(private rnd: Random) {}
+
+  /** Every batch of things that never move. */
+  get still(): ShapeBatch[] {
+    return [this.boxes, this.paint, this.slabs, this.staves, this.cones, this.blobs, ...this.models.values()];
+  }
 
   /** Everything that build() adds to the loose batches and to the solids becomes one movable thing. */
   private prop(kind: PropKind, x: number, y: number, z: number, build: () => void): void {
@@ -70,20 +83,70 @@ class BlockBuilder {
   }
 
   ground(): void {
-    // The middle slab is our block. The others are empty lots for later steps.
     for (let i = -3; i <= 3; i++) {
       for (let j = -6; j <= 6; j++) {
-        this.block(i * (BLOCK_X + AVENUE), 0, j * (BLOCK_Z + STREET), BLOCK_X, CURB, BLOCK_Z);
-        this.paint.stand(
-          i * (BLOCK_X + AVENUE), 0, j * (BLOCK_Z + STREET),
-          BLOCK_X, CURB, BLOCK_Z, i || j ? 0x7f807c : 0x9b9a94,
-        );
+        const [x, z] = [i * (BLOCK_X + AVENUE), j * (BLOCK_Z + STREET)];
+        this.block(x, 0, z, BLOCK_X, CURB, BLOCK_Z);
+        this.slabs.stand(x, 0, z, BLOCK_X, CURB, BLOCK_Z, 0xffffff);
+        for (const s of [-1, 1]) {
+          // Granite curbs, a hair above the slabs.
+          this.boxes.stand(x, 0, z + (s * (BLOCK_Z - 0.3)) / 2, BLOCK_X, CURB + 0.004, 0.302, 0x77756f);
+          this.boxes.stand(x + (s * (BLOCK_X - 0.3)) / 2, 0, z, 0.302, CURB + 0.004, BLOCK_Z, 0x77756f);
+        }
       }
     }
   }
 
+  /** The blocks around ours: solid, and good to look at from across the street, but nothing to walk into. */
+  neighbors(): void {
+    const { deco } = this;
+    for (let i = -1; i <= 1; i++) for (let j = -3; j <= 3; j++) {
+      if (i === 0 && j === 0) continue;
+      const [cx, cz] = [i * (BLOCK_X + AVENUE), j * (BLOCK_Z + STREET)];
+      const near = Math.abs(j) === 1 && i === 0;
+      // The sun comes in low from the east and a little south. Rows in its way stay low so it reaches the street.
+      const low = i >= 0 && (j === 1 || j === 0);
+      for (const side of [-1, 1]) {
+        const front = cz + side * (HALF_Z - SIDEWALK);
+        const z = front - (side * ROW_DEPTH) / 2;
+        const end = HALF_X - SIDEWALK;
+        let tallest = 0;
+        for (let x = -end; x < end - 1;) {
+          let width = deco.range(3, 6.4);
+          width = Math.round(width) * BAY;
+          if (end - x - width < 8) width = end - x;
+          const floors = low ? deco.int(2, 4) : near ? deco.int(3, 7) : deco.chance(0.3) ? deco.int(10, 22) : deco.int(4, 9);
+          const top = SHOP + floors * FLOOR;
+          const brick = deco.pick(BRICKS);
+          const at = cx + x + width / 2;
+          // Straight across the street from us they get real fronts, like ours.
+          const across = near && side === -j;
+          const back = across ? 0.6 : 0;
+          this.box(`facade_${brick}`).stand(at, 0, z - side * back, width - 0.02, top, ROW_DEPTH - back * 2, 0xffffff);
+          if (across) this.facade(at, front, width, 0, side, floors, brick, top, deco.chance(0.8));
+          else this.box('facade_shops').stand(at, 0, z, width, SHOP, ROW_DEPTH + 0.16, deco.pick([0x9aa8a4, 0xb08c74, 0x8492a8, 0xc0b8a4, 0xa07068]));
+          if (across && deco.chance(0.45)) this.fireEscape(at, front, side, floors);
+          this.boxes.stand(at, top, z, width - 0.1, 0.06, ROW_DEPTH - 0.1, 0x3a3733);
+          for (const s of [-1, 1]) if (!across || s !== side) this.boxes.stand(at, top - 0.1, z + (s * (ROW_DEPTH - back * 2)) / 2 - side * back, width, 0.75, 0.55, deco.pick([0x2a2622, 0x4a4038, 0x8a7d6a]));
+          if (deco.chance(0.4)) this.waterTank(at + deco.range(-2, 2), top, z);
+          tallest = Math.max(tallest, top);
+          x += width;
+        }
+        this.block(cx, 0, z, 2 * end, tallest, ROW_DEPTH);
+        if (Math.abs(j) <= 1) for (let x = -end + 6; x < end; x += 14) this.tree(cx + x, cz + side * (HALF_Z - 0.8));
+      }
+    }
+  }
+
+  private tree(x: number, z: number): void {
+    const { deco } = this;
+    this.paint.stand(x, CURB, z, 1.4, 0.03, 1.4, 0x3a2e24);
+    const size = deco.range(0.85, 1.12);
+    this.kit(deco.pick(['tree_a', 'tree_b', 'tree_c'])).put(x, CURB, z, deco.range(0, 6.28), new Color(1, 1, 1).multiplyScalar(deco.range(0.85, 1.1)), size, size, size);
+  }
+
   roadMarkings(): void {
-    const white = 0xd9d9d2;
+    const white = 0xb9b8b0;
     const mark = (x: number, z: number, w: number, d: number) => this.paint.stand(x, 0, z, w, 0.02, d, white);
 
     for (const side of [-1, 1]) {
@@ -116,129 +179,153 @@ class BlockBuilder {
   /** A painted arrow pointing along (dx, dz). */
   private arrow(x: number, z: number, dx: number, dz: number): void {
     const yaw = Math.atan2(dx, dz);
-    this.paint.stand(x, 0, z, 0.16, 0.02, 2.2, 0xd9d9d2, { y: yaw });
+    this.paint.stand(x, 0, z, 0.16, 0.02, 2.2, 0xb9b8b0, { y: yaw });
     for (const s of [-1, 1]) {
       const along = 0.78;
       const across = s * 0.28;
       this.paint.stand(
-        x + dx * along + dz * across, 0, z + dz * along - dx * across, 0.16, 0.02, 0.95, 0xd9d9d2, { y: yaw - s * 0.65 },
+        x + dx * along + dz * across, 0, z + dz * along - dx * across, 0.16, 0.02, 0.95, 0xb9b8b0, { y: yaw - s * 0.65 },
       );
     }
   }
 
-  /** Windows across one wall. (nx, nz) points out of the wall. */
-  windows(
-    cx: number, cz: number, width: number, nx: number, nz: number,
-    base: number, floors: number, spacing = 2.4,
-  ): void {
-    const count = Math.max(1, Math.floor((width - 1) / spacing));
+  private kit(model: string): ShapeBatch {
+    let batch = this.models.get(model);
+    if (!batch) this.models.set(model, (batch = new ShapeBatch({ model }, !FLAT.test(model))));
+    return batch;
+  }
+
+  /** A shape in one of the facade pictures or plain materials, for whatever is too far off to model. */
+  private box(material: string): ShapeBatch {
+    let batch = this.models.get(`box ${material}`);
+    if (!batch) this.models.set(`box ${material}`, (batch = new ShapeBatch({ shape: () => new BoxGeometry(), material })));
+    return batch;
+  }
+
+  /**
+   * One side of a building, modelled: shops, then rows of windows in brick, then a cornice. (x, z) is the
+   * middle of the wall at the bottom and (nx, nz) points out of it.
+   */
+  private facade(x: number, z: number, width: number, nx: number, nz: number, floors: number, brick: Brick, top: number, shops: boolean): void {
+    const { deco } = this;
     const yaw = Math.atan2(nx, nz);
-    for (let f = 0; f < floors; f++) {
-      for (let c = 0; c < count; c++) {
-        const along = (c - (count - 1) / 2) * spacing;
-        this.glass.add(
-          cx + nx * 0.03 + nz * along, base + f * FLOOR + 1.75, cz + nz * 0.03 + nx * along,
-          1.2, 1.8, 1, this.rnd.pick(WINDOW), { y: yaw },
-        );
+    const bays = Math.max(2, Math.round(width / BAY));
+    const wide = width / bays;
+    const w = wide / BAY;
+    /** The middle of a bay. Along the wall is +x turned the way the wall faces. */
+    const bay = (i: number, out = 0): [number, number] => {
+      const along = (i - (bays - 1) / 2) * wide;
+      return [x + nx * out + nz * along, z + nz * out - nx * along];
+    };
+
+    const paint = deco.pick(SHOP_PAINT);
+    const door = deco.int(0, bays - 1);
+    const awning = shops && deco.chance(0.55) ? deco.pick(AWNING) : null;
+    for (let i = 0; i < bays; i++) {
+      const [bx, bz] = bay(i);
+      this.kit(i === door ? 'shop_door' : 'shop_glass').put(bx, CURB, bz, yaw, paint, w);
+      if (awning !== null && i !== door) this.kit('awning').put(bx, CURB, bz, yaw, awning, w);
+    }
+    if (shops) {
+      const signWidth = Math.min(width - 0.6, 9.5);
+      this.signs.add(this.nextShop++, x + nx * 0.135, CURB + 3.66, z + nz * 0.135, signWidth, signWidth / 11.9, yaw);
+    }
+
+    // The same few window shapes in every row, mirrored around the middle.
+    const row = Array.from({ length: Math.ceil(bays / 2) }, () => deco.pick(['single', 'double', 'wide', 'single'] as const));
+    const trim = new Color(...deco.pick(TRIM));
+    const modelled = Math.min(floors, MODELLED);
+    for (let f = 0; f < modelled; f++) for (let i = 0; i < bays; i++) {
+      const kind = row[Math.min(i, bays - 1 - i)]!;
+      const [bx, bz] = bay(i);
+      const y = SHOP + f * FLOOR;
+      this.kit(`${brick}_${kind}`).put(bx, y, bz, yaw, 0xffffff, w);
+      this.kit(`win_${kind}`).put(bx, y + 0.05, bz, yaw, trim, w);
+      if (kind !== 'wide' && deco.chance(0.1)) {
+        const [ax, az] = bay(i, 0.12);
+        const off = kind === 'double' ? 0.75 * w : 0;
+        this.kit('aircon').put(ax + nz * off, y + 0.42, az - nx * off, yaw, 0xffffff, 0.8, 0.5, 0.8);
       }
     }
-  }
-
-  shopfront(x: number, z: number, width: number, nx: number, nz: number): void {
-    const { rnd } = this;
-    const shop = this.nextShop++;
-    const yaw = Math.atan2(nx, nz);
-    const out = (d: number): [number, number] => [x + nx * d, z + nz * d];
-
-    const [gx, gz] = out(0.04);
-    this.glass.add(gx, CURB + 1.5, gz, width - 1.2, 2.5, 1, 0x1d2a33, { y: yaw });
-    const [dx, dz] = out(0.08);
-    const doorAt = width / 2 - 1.5;
-    this.boxes.stand(dx + nz * doorAt, CURB, dz + nx * doorAt, 1.1, 2.4, 0.12, 0x4a3426, { y: yaw });
-
-    const signWidth = Math.min(width - 0.8, 11);
-    const [bx, bz] = out(0.1);
-    this.boxes.add(bx, 3.75, bz, signWidth + 0.2, 1.1, 0.2, 0x22252a, { y: yaw });
-    const [sx, sz] = out(0.22);
-    this.signs.add(shop, sx, 3.75, sz, signWidth, signWidth / 10.7 > 0.95 ? 0.95 : signWidth / 10.7, yaw);
-
-    if (rnd.chance(0.7)) {
-      const [ax, az] = out(0.75);
-      const tilt = { y: yaw, x: 0.35 };
-      this.boxes.add(ax, 2.95, az, width - 1, 0.08, 1.5, rnd.pick([0x8b2f2a, 0x1f5a3c, 0x2f4b6e, 0xd8cfb8]), tilt);
-      this.solids.push({
-        shape: 'box', x: ax, y: 2.95, z: az, w: width - 1, h: 0.08, d: 1.5, turn: tilt, layer: CAMERA_ONLY,
-      });
+    for (let i = 0; i < bays; i++) {
+      const [bx, bz] = bay(i);
+      this.kit('ledge').put(bx, SHOP - 0.05, bz, yaw, 0xffffff, w);
+      if (modelled > 2) this.kit('ledge').put(bx, SHOP + (modelled - 1) * FLOOR - 0.1, bz, yaw, 0xffffff, w);
+      this.kit('crown').put(bx, top - 0.05, bz, yaw, trim, w);
+    }
+    for (const [end, name] of [[-1, 'crown_left'], [1, 'crown_right']] as const) {
+      const [ex, ez] = bay((bays - 1) / 2 + (end * bays) / 2);
+      this.kit(name).put(ex, top - 0.05, ez, yaw, trim);
     }
   }
 
-  fireEscape(x: number, z: number, nz: number, floors: number): void {
-    const iron = 0x26282b;
+  private fireEscape(x: number, z: number, nz: number, floors: number): void {
+    const yaw = nz > 0 ? 0 : Math.PI;
     for (let f = 1; f < floors; f++) {
-      const y = SHOP + f * FLOOR + 0.5;
-      this.boxes.add(x, y, z + nz * 0.6, 4, 0.08, 1.2, iron);
-      this.boxes.add(x, y + 0.95, z + nz * 1.18, 4, 0.06, 0.06, iron);
-      this.boxes.add(x, y + 0.5, z + nz * 1.18, 4, 0.04, 0.04, iron);
-      for (const end of [-1.97, 0, 1.97]) this.boxes.add(x + end, y + 0.5, z + nz * 1.18, 0.06, 1, 0.06, iron);
-      if (f < floors - 1) {
-        const lean = (f % 2 ? 1 : -1) * Math.atan2(FLOOR, 2.6);
-        this.boxes.add(x, y + FLOOR / 2, z + nz * 0.75, Math.hypot(FLOOR, 2.6), 0.08, 0.6, iron, { z: lean });
-      }
+      const y = SHOP + f * FLOOR + 0.1;
+      this.kit('fire_escape').put(x, y, z, yaw);
+      if (f < floors - 1) this.kit('fire_escape_stairs').put(x, y, z, yaw);
     }
   }
 
   waterTank(x: number, roof: number, z: number): void {
-    const wood = 0x6f4e37;
+    const wood = 0x5d4331;
     for (const i of [-1, 1]) for (const j of [-1, 1]) {
-      this.boxes.stand(x + i * 0.95, roof, z + j * 0.95, 0.16, 2.6, 0.16, 0x3a3532);
+      this.boxes.stand(x + i * 0.95, roof, z + j * 0.95, 0.14, 2.6, 0.14, 0x2b2826);
     }
-    this.cylinders.stand(x, roof + 2.6, z, 3.2, 3.2, 3.2, wood);
-    this.cones.stand(x, roof + 5.8, z, 3.5, 1.2, 3.5, 0x4d3a2c);
+    for (const y of [0.9, 2.45]) for (const i of [-1, 1]) {
+      this.boxes.stand(x + i * 0.95, roof + y, z, 0.1, 0.1, 2, 0x2b2826);
+      this.boxes.stand(x, roof + y, z + i * 0.95, 2, 0.1, 0.1, 0x2b2826);
+    }
+    this.staves.stand(x, roof + 2.6, z, 3.2, 3.2, 3.2, wood);
+    for (const y of [2.9, 3.7, 4.5, 5.3]) this.staves.stand(x, roof + y, z, 3.25, 0.06, 3.25, 0x1f1d1c);
+    this.cones.stand(x, roof + 5.8, z, 3.6, 1.2, 3.6, 0x3a2f27);
+  }
+
+  /** Whatever stands on a roof. */
+  private roofTop(x: number, top: number, z: number, width: number, depth: number, tank: boolean): void {
+    const { deco } = this;
+    this.boxes.stand(x, top, z, width - 0.1, 0.06, depth - 0.1, deco.pick([0x35332f, 0x4a4742, 0x2a2927]));
+    for (const s of [-1, 1]) this.boxes.stand(x + (s * (width - 0.3)) / 2, top, z, 0.3, 0.55, depth, 0x6b6259);
+    this.boxes.stand(x - width * 0.22, top, z + deco.range(-3, 1), 2.4, 2.6, 3, 0x57504a); // stair hut
+    for (let i = 0; i < 2; i++) this.kit('aircon').put(x + width * deco.range(0.05, 0.38), top, z + deco.range(-4, 4), deco.range(0, 3), 0xffffff, 1.7, 1.5, 2.2);
+    if (tank) this.waterTank(x + width * 0.12, top, z);
   }
 
   /** side is -1 for the north row and 1 for the south row; avenue is the end it stands on, or 0. */
   building(x: number, width: number, side: number, avenue: number): void {
-    const { rnd } = this;
+    const { rnd, deco } = this;
     const front = side * (HALF_Z - SIDEWALK);
     const back = front - side * ROW_DEPTH;
     const z = (front + back) / 2;
     const tower = avenue !== 0;
     const floors = tower ? rnd.int(9, 14) : rnd.int(3, 6);
-    const color = rnd.pick(tower && rnd.chance(0.5) ? STONE : BRICK);
+    const brick = deco.pick(BRICKS);
     const top = SHOP + floors * FLOOR;
-
-    this.boxes.stand(x, 0, z, width, top, ROW_DEPTH, color);
     this.block(x, 0, z, width, top, ROW_DEPTH);
-    this.boxes.stand(x, 0, front + side * 0.02, width - 0.02, SHOP - 0.15, 0.1, rnd.pick([0x3b3f45, 0x5a4a3c, 0x6b6a64]));
-    this.boxes.stand(x, top, front + side * 0.15, width, 0.7, 0.9, 0x5e564c); // cornice
-    this.boxes.stand(x, top, back - side * -0.15, width, 0.5, 0.3, color);
-    this.windows(x, front, width, 0, side, SHOP, floors);
-    this.windows(x, back, width, 0, -side, SHOP, floors, 3.2);
-    if (tower) {
-      const wall = x + (avenue * width) / 2;
-      this.windows(wall, z, ROW_DEPTH, avenue, 0, SHOP, floors);
-      this.shopfront(wall, z, ROW_DEPTH - 3, avenue, 0);
-    }
-    this.shopfront(x, front + side * 0.07, width, 0, side);
 
-    let roof = top;
+    // Behind the modelled fronts stands a plain box wearing a picture of the same brick. Higher up it comes
+    // forward and takes over, where nobody can tell from the street.
+    const inset = (from: number, to: number, by: number) => {
+      const cx = x - (avenue * by) / 2;
+      this.box(`facade_${brick}`).stand(cx, from, z - (side * by) / 2, width - (tower ? by : 0), to - from, ROW_DEPTH - by, 0xffffff);
+    };
+    const seam = SHOP + Math.min(floors, MODELLED) * FLOOR;
+    inset(0, seam, 1.2);
+    if (seam < top) inset(seam, top, 0);
+
+    this.facade(x, front, width, 0, side, floors, brick, top, true);
+    if (tower) this.facade(x + (avenue * width) / 2, z, ROW_DEPTH, avenue, 0, floors, brick, top, true);
+
     if (tower && rnd.chance(0.75)) {
       // Stepped-back upper floors, as on older Manhattan towers.
       const extra = rnd.int(4, 8);
-      const w = width * 0.65;
-      const d = ROW_DEPTH * 0.65;
-      this.boxes.stand(x, top, z, w, extra * FLOOR, d, color);
-      for (const n of [-1, 1]) {
-        this.windows(x, z + (n * d) / 2, w, 0, n, top, extra);
-        this.windows(x + (n * w) / 2, z, d, n, 0, top, extra);
-      }
-      roof = top + extra * FLOOR;
-    } else {
-      this.boxes.stand(x - width * 0.2, top, z - side * 4, 2.4, 2.6, 3, 0x6a625a); // stair hut
-      this.boxes.stand(x + width * 0.2, top, z - side * 5, 1.6, 1, 1.6, 0x9aa0a4); // roof unit
-    }
-    if (tower || rnd.chance(0.35)) this.waterTank(x, roof, z + (roof === top ? side * 3 : 0));
-    if (!tower && rnd.chance(0.65)) this.fireEscape(x, front, side, floors);
+      const [w, d] = [width * 0.65, ROW_DEPTH * 0.65];
+      this.box(`facade_${brick}`).stand(x, top, z, w, extra * FLOOR, d, 0xffffff);
+      this.boxes.stand(x, top, z, width - 0.1, 0.06, ROW_DEPTH - 0.1, 0x3a3733);
+      this.roofTop(x, top + extra * FLOOR, z, w, d, true);
+    } else this.roofTop(x, top, z, width, ROW_DEPTH, tower || deco.chance(0.4));
+    if (!tower && deco.chance(0.6)) this.fireEscape(x + deco.range(-1, 1) * Math.max(0, width / 2 - 2.6), front, side, floors);
   }
 
   buildings(): void {
@@ -262,71 +349,60 @@ class BlockBuilder {
 
   streetFurniture(): void {
     const { rnd } = this;
-    const metal = 0x3d4246;
     for (const side of [-1, 1]) {
       const curb = side * (HALF_Z - 0.8);
       for (let x = -56; x <= 56; x += 28) {
-        this.cylinders.stand(x, CURB, curb, 0.42, 0.05, 0.42, 0x2c3033); // base plate, left behind when it snaps
+        this.staves.stand(x, CURB, curb, 0.5, 0.03, 0.5, 0x2c3033); // base plate, left behind when it snaps
         this.prop('lamp', x, CURB, curb, () => {
-          this.loose.cylinders.stand(x, CURB, curb, 0.18, 7.5, 0.18, metal);
+          this.loose.lamp.put(x, CURB, curb, side > 0 ? 0 : Math.PI);
           this.post(x, CURB, curb, 0.18, 7.5);
-          this.loose.boxes.stand(x, 7.5, curb + side * 1.1, 0.12, 0.12, 2.4, metal);
-          this.loose.boxes.stand(x, 7.35, curb + side * 2.2, 0.3, 0.14, 0.8, 0xe8e2c8);
           this.block(x, 7.4, curb + side * 1.4, 0.2, 0.2, 2.4, THIN);
         });
       }
       for (let x = -46; x <= 50; x += 12) {
         const height = rnd.range(3.8, 4.8);
         const crown = rnd.range(2.8, 3.8);
-        this.paint.stand(x, CURB, curb, 1.4, 0.03, 1.4, 0x4a3b2c);
-        this.cylinders.stand(x, CURB, curb, 0.24, height, 0.24, 0x55422f);
+        this.tree(x, curb);
         this.post(x, CURB, curb, 0.24, height);
         this.solids.push({
           shape: 'ball', x, y: height + 1, z: curb, w: crown * 0.95, h: crown, d: crown, layer: CAMERA_ONLY,
         });
-        this.blobs.add(x, height + 1, curb, crown, crown * 0.95, crown, rnd.pick([0x4f7a3a, 0x5d8742, 0x426b35]));
       }
-      this.cylinders.stand(side * 22, CURB, curb, 0.4, 0.06, 0.4, 0x2c3033);
       this.prop('hydrant', side * 22, CURB, curb, () => {
-        this.loose.cylinders.stand(side * 22, CURB, curb, 0.34, 0.75, 0.34, 0xb3332a);
+        this.loose.hydrant.put(side * 22, CURB, curb, side > 0 ? 0 : Math.PI, 0xffffff, 1.1, 1.1, 1.1);
         this.post(side * 22, CURB, curb, 0.34, 0.85);
-        this.loose.blobs.add(side * 22, CURB + 0.78, curb, 0.36, 0.3, 0.36, 0xb3332a);
-        this.loose.cylinders.add(side * 22, CURB + 0.52, curb, 0.16, 0.56, 0.16, 0xd8d2c0, { z: Math.PI / 2 });
       });
       for (let i = 0; i < 12; i++) {
         const s = rnd.range(0.6, 0.95);
         const x = rnd.pick([-34, 6, 33]) + rnd.range(-1.2, 1.2);
         const z = curb - side * rnd.range(0, 0.7);
         this.prop('bag', x, CURB, z, () => {
-          this.loose.blobs.add(x, CURB + s * 0.38, z, s, s * 0.8, s, 0x1d1e21);
+          this.loose.bag.put(x, CURB, z, i * 1.9, 0xffffff, s * 1.45, s * 1.35, s * 1.45);
           const across = s * 0.76;
           this.solids.push({ shape: 'ball', x, y: CURB + across / 2, z, w: across, h: across, d: across, layer: THIN });
         });
       }
       for (const end of [-1, 1]) {
         const x = end * (HALF_X - 0.7);
-        this.cylinders.stand(x, CURB, curb, 0.46, 0.05, 0.46, 0x2c3033);
         const lamps: SignalLamp[] = [];
         const lights = (lx: number, top: number, lz: number, avenue: boolean) => {
           (['red', 'amber', 'green'] as const).forEach((light, i) => {
             lamps.push({ index: this.loose.lamps.matrices.length, light, avenue });
-            const flat = avenue ? [0.26, 0.14] as const : [0.14, 0.26] as const;
-            this.loose.lamps.add(lx, top - i * 0.33, lz, flat[0], 0.26, flat[1], 0x333333);
+            this.loose.lamps.add(lx, top - i * 0.34, lz, 0.25, 0.05, 0.25, 0x333333, avenue ? { x: Math.PI / 2 } : { z: Math.PI / 2 });
           });
         };
         this.prop('signal', x, CURB, curb, () => {
-          this.loose.cylinders.stand(x, CURB, curb, 0.2, 5.6, 0.2, metal);
+          this.loose.pole.put(x, CURB, curb, end > 0 ? 0 : Math.PI);
           this.post(x, CURB, curb, 0.2, 5.6);
-          this.loose.boxes.stand(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, metal);
           this.block(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, THIN);
-          this.loose.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, TAXI);
+          this.loose.head.put(x + end * 4.6, 4.7, curb, end > 0 ? 0 : Math.PI, SIGNAL);
           this.block(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, THIN);
           // Avenue drivers come from the south on the east side and from the north on the west side.
-          lights(x + end * 4.6, 5.38, curb + end * 0.2, true);
+          lights(x + end * 4.6, 5.56, curb + end * 0.14, true);
           if (end === side) {
             // Only these two corners have a side street running up to them.
-            this.loose.boxes.stand(x - end * 0.15, 3, curb + side * 0.3, 0.4, 1.1, 0.4, TAXI);
-            lights(x - end * 0.35, 3.88, curb + side * 0.3, false);
+            this.loose.head.put(x - end * 0.15, 3, curb + side * 0.3, (-end * Math.PI) / 2, SIGNAL);
+            lights(x - end * 0.29, 3.86, curb + side * 0.3, false);
           }
         });
         this.props[this.props.length - 1]!.lamps = lamps;
@@ -337,13 +413,10 @@ class BlockBuilder {
 
   /** Litter bins, clear of the walking line down the middle of the sidewalk. */
   trashCans(): void {
-    const green = 0x2f4a3d;
     for (const side of [-1, 1]) for (const x of [-62, -28.5, 16, 41, 60]) {
       const z = side * (HALF_Z - 0.75);
       this.prop('can', x, CURB, z, () => {
-        this.loose.cylinders.stand(x, CURB, z, 0.56, 0.86, 0.56, green);
-        this.loose.cylinders.stand(x, CURB + 0.82, z, 0.62, 0.07, 0.62, 0x22352c);
-        this.loose.blobs.add(x, CURB + 0.88, z, 0.46, 0.2, 0.46, 0xc9c2b2);
+        this.loose.can.put(x, CURB, z, x, 0xffffff);
         this.post(x, CURB, z, 0.58, 0.9);
       });
     }
@@ -355,7 +428,7 @@ class BlockBuilder {
     for (const s of [-1, 1]) {
       this.boxes.stand(x + s * 0.9, CURB, z, 0.1, 1.1, 5, green);
       this.block(x + s * 0.9, CURB, z, 0.1, 1.1, 5, THIN);
-      this.cylinders.stand(x + s * 0.9, CURB, z - 2.5, 0.12, 2.6, 0.12, green);
+      this.staves.stand(x + s * 0.9, CURB, z - 2.5, 0.12, 2.6, 0.12, green);
       this.blobs.add(x + s * 0.9, 2.9, z - 2.5, 0.45, 0.45, 0.45, 0x8fe0a8);
     }
     this.boxes.stand(x, CURB, z + 2.5, 1.9, 1.1, 0.1, green);
@@ -390,11 +463,10 @@ class BlockBuilder {
  * The road surface. It is tiled and drawn slightly further back than it really is,
  * because one huge flat box hides lane paint that sits 2 cm above it.
  */
-function createRoad(): Mesh {
-  const road = new Mesh(
-    new PlaneGeometry(1000, 1000, 25, 25).rotateX(-Math.PI / 2),
-    new MeshLambertMaterial({ color: 0x3a3c40, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
-  );
+function createRoad(look: Look): Mesh {
+  const material = look.material('asphalt');
+  Object.assign(material, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+  const road = new Mesh(new PlaneGeometry(1000, 1000, 25, 25).rotateX(-Math.PI / 2), material);
   road.receiveShadow = true;
   return road;
 }
@@ -408,15 +480,16 @@ export function layOutBlock(seed: number): BlockBuilder {
   b.streetFurniture();
   b.parkedCars();
   b.trashCans();
+  b.neighbors();
   return b;
 }
 
-export function createBlock(seed: number) {
+export function createBlock(seed: number, look: Look) {
   const b = layOutBlock(seed);
   const group = new Group();
-  group.add(createRoad(), ...[b.boxes, b.paint, b.glass, b.cylinders, b.cones, b.blobs].map((s) => s.build()), b.signs.build());
-  // Props need to find the drawn copy that belongs to each batch.
-  const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build()] as const));
-  group.add(...looseMeshes.values());
-  return { group, solids: b.solids, props: b.props, parked: b.parked, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)! };
+  group.add(createRoad(look), ...b.still.flatMap((s) => s.build(look)), b.signs.build());
+  // Props need to find the drawn copies that belong to each batch.
+  const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build(look)] as const));
+  group.add(...[...looseMeshes.values()].flat());
+  return { group, solids: b.solids, props: b.props, parked: b.parked, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
 }

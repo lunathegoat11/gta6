@@ -1,0 +1,145 @@
+import {
+  Color, DataUtils, DoubleSide, EquirectangularReflectionMapping, Euler, MeshStandardMaterial, PMREMGenerator, RepeatWrapping, SRGBColorSpace,
+  MeshBasicMaterial, TextureLoader, Vector3, type BufferGeometry, type DataTexture, type Material, type Mesh, type Texture, type WebGLRenderer,
+} from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { mapToWorld, sway, windowGlass } from './surfaces';
+
+const at = (path: string) => `${import.meta.env.BASE_URL}${path}`;
+
+/** Where the ground-floor shops end and the storeys above them begin, and how high each of those is. */
+export const SHOP = 4.56;
+export const FLOOR = 3.3;
+/** Metres one picture of a facade covers: four bays wide, one storey high. */
+const TILE = 12;
+
+export type Brick = 'red' | 'dark' | 'tan';
+export const BRICKS: Brick[] = ['red', 'dark', 'tan'];
+const BRICK_SIZE: Record<Brick, number> = { red: 1.4, dark: 1, tan: 2 };
+
+/** One piece of a model from the street kit, ready to be drawn many times. */
+export interface Part { geometry: BufferGeometry; material: Material }
+
+/** The sky, the sun and everything the city is made of. Loaded once, before the first frame. */
+export interface Look {
+  sky: Texture;
+  /** The same sky blurred for reflections and soft light. */
+  light: Texture;
+  /** Turns the sky so that its sun stands where ours does. */
+  turn: Euler;
+  /** Unit vector toward the sun. */
+  sun: Vector3;
+  parts(name: string): Part[];
+  material(name: string): Material;
+  time: { value: number };
+}
+
+/** Finds the brightest spot of the sky picture and which way it lies. */
+function findSun(sky: DataTexture): Vector3 {
+  const { width, height, data } = sky.image as unknown as { width: number; height: number; data: Uint16Array };
+  let best = 0;
+  let spot = 0;
+  for (let i = 0; i < width * height; i++) {
+    const v = DataUtils.fromHalfFloat(data[i * 4 + 1]!);
+    if (v > best) [best, spot] = [v, i];
+  }
+  const u = ((spot % width) + 0.5) / width;
+  const row = (Math.floor(spot / width) + 0.5) / height;
+  const up = (sky.flipY ? 0.5 - row : row - 0.5) * Math.PI;
+  const around = (u - 0.5) * Math.PI * 2;
+  return new Vector3(Math.cos(around) * Math.cos(up), Math.abs(Math.sin(up)), Math.sin(around) * Math.cos(up));
+}
+
+/** heading is where the sun should stand, as an angle from +x toward +z. */
+export async function loadLook(renderer: WebGLRenderer, heading: number): Promise<Look> {
+  const textures = new TextureLoader();
+  const picture = async (name: string, color = false) => {
+    const t = await textures.loadAsync(at(`textures/${name}`));
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = 8;
+    if (color) t.colorSpace = SRGBColorSpace;
+    return t;
+  };
+  const surface = async (name: string, options: ConstructorParameters<typeof MeshStandardMaterial>[0] = {}) => {
+    const [map, normalMap, arm] = await Promise.all([picture(`${name}.jpg`, true), picture(`${name}-normal.jpg`), picture(`${name}-arm.jpg`)]);
+    return new MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, ...options });
+  };
+  const models = new GLTFLoader();
+  const [sky, kit, trees, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
+    new HDRLoader().loadAsync(at('textures/sky.hdr')),
+    models.loadAsync(at('models/street-kit.glb')),
+    models.loadAsync(at('models/trees.glb')),
+    surface('asphalt', { color: 0xb4bccb }), surface('pavement', { color: new Color(1.12, 1.27, 1.5) }), surface('stone'), surface('bark'),
+    picture('leaves.webp', true), picture('facade-shops.webp', true),
+    ...BRICKS.flatMap((b) => [surface(`brick-${b}`), picture(`facade-${b}.webp`, true)]),
+  ]);
+  sky.mapping = EquirectangularReflectionMapping;
+  const maker = new PMREMGenerator(renderer);
+  const light = maker.fromEquirectangular(sky).texture;
+  maker.dispose();
+  const found = findSun(sky);
+  const turn = new Euler(0, Math.atan2(found.z, found.x) - heading, 0);
+  const flat = Math.hypot(found.x, found.z);
+  const sun = new Vector3(Math.cos(heading) * flat, found.y, Math.sin(heading) * flat);
+
+  const time = { value: 0 };
+  const own: Record<string, Material> = {
+    plain: new MeshStandardMaterial({ roughness: 0.85 }),
+    marking: new MeshStandardMaterial({ roughness: 0.75 }),
+    glow: new MeshBasicMaterial({ toneMapped: false }),
+    tank: new MeshStandardMaterial({ roughness: 0.95 }),
+    ct_paint: new MeshStandardMaterial({ roughness: 0.45 }),
+    ct_metal: new MeshStandardMaterial({ color: 0x23272a, roughness: 0.45, metalness: 0.7 }),
+    ct_cloth: new MeshStandardMaterial({ roughness: 0.9, side: DoubleSide }),
+    ct_lamp: new MeshStandardMaterial({ color: 0xfff2d8, roughness: 0.3 }),
+    window: windowGlass(light, false),
+    shop: windowGlass(light, true),
+    gap: new MeshStandardMaterial({ color: 0x08090b, roughness: 0.6 }),
+    ct_bark: bark,
+    ct_leaves: sway(new MeshStandardMaterial({ map: leaves, alphaTest: 0.36, side: DoubleSide, roughness: 1, envMapIntensity: 0.7, vertexColors: true, color: 0xf2ffd8 }), time),
+  };
+  bark.map!.repeat.set(1, 0.5);
+  for (const t of [bark.normalMap!, bark.roughnessMap!]) t.repeat.set(1, 0.5);
+
+  const library = new Map<string, Part[]>();
+  for (const { scene } of [kit, trees]) {
+    for (const node of scene.children) {
+      const parts: Part[] = [];
+      node.traverse((o) => {
+        const mesh = o as Mesh<BufferGeometry, MeshStandardMaterial>;
+        if (!mesh.isMesh) return;
+        const { name } = mesh.material;
+        const glass = /glass$/.test(name) ? (node.name.startsWith('shop') ? 'shop' : node.name.startsWith('wall') ? 'gap' : 'window') : name;
+        parts.push({ geometry: mesh.geometry, material: own[glass] ?? mesh.material });
+      });
+      library.set(node.name, parts);
+    }
+  }
+  /** Wall panels come in one shape and three bricks. */
+  BRICKS.forEach((brick, i) => {
+    const wall = mapToWorld(walls[i * 2] as MeshStandardMaterial, BRICK_SIZE[brick], BRICK_SIZE[brick], 0, 0.5);
+    for (const shape of ['single', 'double', 'wide', 'blank']) {
+      library.set(`${brick}_${shape}`, library.get(`wall_${shape}`)!.map((p) => (p.material.name === 'ct_wall' ? { ...p, material: wall } : p)));
+    }
+    const map = walls[i * 2 + 1] as Texture;
+    own[`facade_${brick}`] = mapToWorld(new MeshStandardMaterial({ map, roughness: 0.8 }), TILE, FLOOR, SHOP);
+  });
+  own['facade_shops'] = mapToWorld(new MeshStandardMaterial({ map: shops, roughness: 0.5 }), TILE, 4.4, 0.16);
+  own['asphalt'] = mapToWorld(asphalt, 3, 3, 0, 0.9);
+  own['pavement'] = mapToWorld(pavement, 1.8, 1.8, 0, 0.6);
+  own['stone'] = mapToWorld(stone, 3, 3, 0, 1);
+  return {
+    sky, light, turn, sun, time,
+    parts(name) {
+      const found = library.get(name);
+      if (!found) throw new Error(`Nothing called ${name} in the street kit`);
+      return found;
+    },
+    material(name) {
+      const found = own[name];
+      if (!found) throw new Error(`No material called ${name}`);
+      return found;
+    },
+  };
+}

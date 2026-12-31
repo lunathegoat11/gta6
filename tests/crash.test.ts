@@ -43,10 +43,12 @@ async function setUp(x: number, z: number, heading: number, speed: number) {
   return { world, props, car, seen, run };
 }
 
-const lamp = plan.props.find((p) => p.kind === 'lamp' && p.z > 0)!;
+const south = plan.parked.filter((p) => p.z > 25);
+/** One with no parked car in front of it. */
+const lamp = plan.props.find((p) => p.kind === 'lamp' && p.z > 0 && south.every((c) => Math.abs(c.x - p.x) > 4))!;
 const atLamp = (speed: number) => setUp(lamp.x, lamp.z + 5, Math.PI, speed);
 /** Clips the back corner of a parked car on the south side of the block. */
-const row = Math.max(...plan.parked.filter((p) => p.z > 25 && p.x < 30).map((p) => p.x));
+const row = south.find((p) => p.x < 50 && south.every((c) => c === p || c.x < p.x || c.x > p.x + 15))!.x;
 const clipParked = (speed: number) => setUp(row + 9, 30.7, WEST, speed);
 
 describe('crashes', () => {

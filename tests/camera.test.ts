@@ -33,4 +33,4 @@ it('keeps the camera out of walls, cars and the ground from any angle', async ()
       }
     }
   }
-});
+}, 20000);

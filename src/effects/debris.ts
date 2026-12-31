@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3,
+  BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3,
 } from 'three';
 import { GRAVITY } from '../core/physics';
 
@@ -26,7 +26,7 @@ export class Debris {
   private alive = 0;
 
   constructor(private max: number) {
-    this.mesh = new InstancedMesh(new BoxGeometry(), new MeshLambertMaterial(), max);
+    this.mesh = new InstancedMesh(new BoxGeometry(), new MeshStandardMaterial(), max);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     const none = new Matrix4().makeScale(0, 0, 0);

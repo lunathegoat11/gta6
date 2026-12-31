@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Euler, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3,
+  BoxGeometry, Euler, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3,
 } from 'three';
 import { wheelShape } from './bodywork';
 import { RIDE, WHEEL_RADIUS, type Car, type Impact } from './car';
@@ -24,7 +24,7 @@ export class CarModel {
 
   constructor(private garage: Garage) {
     const tire = wheelShape(WHEEL_RADIUS);
-    const rubber = new MeshLambertMaterial({ vertexColors: true });
+    const rubber = new MeshStandardMaterial({ vertexColors: true });
     for (let i = 0; i < 4; i++) {
       const hub = new Group();
       const mesh = new Mesh(tire, rubber);

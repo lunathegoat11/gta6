@@ -1,0 +1,74 @@
+import { DirectionalLight, ShaderChunk, type Camera, type Object3D, type Scene, type Vector3 } from 'three';
+
+/*
+ * One sun, two shadow maps. The city's is large and drawn once, then again only when something has been
+ * knocked over. The other covers the surroundings of the player and is drawn every frame, with just the
+ * cars and people in it. Lighting looks both up and takes the darker, by way of a light of no strength
+ * that comes first and hands its shadow on.
+ */
+const LOOKUP = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]';
+const chunk = ShaderChunk.lights_fragment_begin;
+if (!chunk.includes(LOOKUP)) throw new Error('three.js changed how it looks up sunlight shadows');
+const start = chunk.indexOf(LOOKUP);
+const end = chunk.indexOf(';', start) + 1;
+const shadow = chunk.slice(start, end).replace('directLight.color *= ', '');
+ShaderChunk.lights_fragment_begin = `
+float movingShadow = 1.0;
+${chunk.slice(0, start)}
+#if UNROLLED_LOOP_INDEX == 0
+  movingShadow = ${shadow}
+#else
+  directLight.color *= movingShadow * ( ${shadow.slice(0, -1)} );
+#endif
+${chunk.slice(end)}`;
+
+const AROUND = 48; // metres from the middle of the view that cars and people cast shadows
+
+export class Sunlight {
+  readonly city = new DirectionalLight(0xffd3a0, 6);
+  private near = new DirectionalLight(0xffffff, 0);
+  private casters: Object3D[] = [];
+  private stale = true;
+
+  /** toward is the unit vector to the sun. */
+  constructor(scene: Scene, private toward: Vector3) {
+    const { city, near } = this;
+    city.position.copy(toward).multiplyScalar(210);
+    city.shadow.mapSize.set(4096, 4096);
+    city.shadow.normalBias = 0.1;
+    Object.assign(city.shadow.camera, { left: -118, right: 118, top: 100, bottom: -75, near: 5, far: 460 });
+    near.shadow.mapSize.set(2048, 2048);
+    near.shadow.normalBias = 0.03;
+    near.shadow.bias = -0.0004;
+    Object.assign(near.shadow.camera, { left: -AROUND, right: AROUND, top: AROUND, bottom: -AROUND, near: 1, far: 190 });
+    for (const light of [near, city]) {
+      light.castShadow = true;
+      light.shadow.autoUpdate = false;
+    }
+    scene.add(near, near.target, city); // near first: its shadow is needed when city's turn comes
+  }
+
+  /** Something solid moved for good: the city's shadows have to be drawn again. */
+  refresh(): void {
+    this.stale = true;
+  }
+
+  /** Before each frame. still and moving hold everything that casts shadows. */
+  aim(still: Object3D, moving: readonly Object3D[], camera: Camera, focus: Vector3): void {
+    const { city, near } = this;
+    const redraw = this.stale;
+    this.stale = false;
+    city.shadow.needsUpdate = redraw;
+    near.shadow.needsUpdate = !redraw;
+    // Everything in the scene is offered to both maps, so what doesn't belong is switched off for the frame.
+    still.traverse((o) => { if (o.userData['casts']) o.castShadow = redraw; });
+    this.casters.length = 0;
+    for (const m of moving) m.traverse((o) => { if (o.userData['casts'] !== false) this.casters.push(o); });
+    for (const o of this.casters) o.castShadow = !redraw;
+    // Steps of a whole shadow pixel, or edges would crawl as the player walks.
+    const pixel = (AROUND * 2) / near.shadow.mapSize.x;
+    camera.getWorldDirection(near.target.position).setY(0).normalize().multiplyScalar(AROUND * 0.45).add(focus);
+    near.target.position.divideScalar(pixel * 8).round().multiplyScalar(pixel * 8);
+    near.position.copy(this.toward).multiplyScalar(95).add(near.target.position);
+  }
+}

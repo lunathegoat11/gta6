@@ -1,5 +1,5 @@
 import {
-  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
+  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
   type AnimationAction, type Bone,
 } from 'three';
 import type { Look } from '../people/looks';
@@ -11,7 +11,7 @@ import { LYING } from './tumble';
 const UP = new Vector3(0, 1, 0);
 const HALF = HEIGHT / 2;
 const SCALE = 0.98; // the skeleton stands 1.82 m tall, people here 1.78
-const cloth = new MeshLambertMaterial({ vertexColors: true });
+const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 
 /*
  * Moments in the clips, in seconds, read off the clips themselves.
@@ -222,6 +222,6 @@ export class Figure {
     const lift = Math.max(0, at.y - ground);
     this.shadow.position.set(at.x, ground + 0.035, at.z);
     this.shadow.scale.setScalar(1 + lift * 0.3);
-    (this.shadow.material as MeshBasicMaterial).opacity = 0.34 / (1 + lift * 1.5);
+    (this.shadow.material as MeshBasicMaterial).opacity = 0.22 / (1 + lift * 1.5);
   }
 }

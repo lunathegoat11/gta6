@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
-  Color, CylinderGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
-  Quaternion, Scene, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
+  Quaternion, Scene, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { CrashFeel } from './core/crashFeel';
 import { ChaseCamera, FlyCamera, FollowCamera } from './core/cameras';
@@ -19,11 +19,13 @@ import { SignalLights } from './traffic/signalLights';
 import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
 import { RIDE, type Pedals } from './vehicle/car';
-import { Garage, streetReflection } from './vehicle/carBody';
+import { Garage } from './vehicle/carBody';
 import { CarModel } from './vehicle/carModel';
 import { SkidMarks } from './vehicle/skidMarks';
 import { createBlock } from './world/block';
+import { loadLook } from './world/look';
 import { SOLID } from './world/solids';
+import { Sunlight } from './world/sunlight';
 
 const SEED = 1987;
 const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fill
@@ -31,35 +33,35 @@ const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
 const STOPPED = 3; // metres per second
+const SUN = 0.38; // where the sun stands, as an angle from east toward south
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
 
 export async function startGame(root: HTMLElement): Promise<void> {
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  // Shadows are redrawn only while knocked-over things are moving.
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
 
-  const sky = new Color(0xb4cde0);
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.72;
+
+  const look = await loadLook(renderer, SUN);
   const scene = new Scene();
-  scene.background = sky;
-  scene.fog = new Fog(sky, 110, 380);
-  scene.add(new HemisphereLight(0xcfe2f5, 0x77706a, 1.9));
+  scene.background = look.sky;
+  scene.environment = look.light;
+  scene.backgroundRotation.copy(look.turn);
+  scene.environmentRotation.copy(look.turn);
+  scene.environmentIntensity = 1.25;
+  scene.backgroundIntensity = 1.5;
+  scene.fog = new Fog(new Color(0xc3cfdc), 90, 620);
 
-  const sun = new DirectionalLight(0xffe7c4, 3);
-  sun.position.set(75, 120, 90);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
-  sun.shadow.normalBias = 0.12;
-  Object.assign(sun.shadow.camera, { left: -115, right: 115, top: 95, bottom: -95, near: 10, far: 330 });
-  const block = createBlock(SEED);
-  scene.add(sun, block.group);
+  const sun = new Sunlight(scene, look.sun);
+  const block = createBlock(SEED, look);
+  scene.add(block.group);
 
   const world = await createWorld(block.solids);
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
   const { props, player, car, traffic, people } = sim;
-  const garage = new Garage(streetReflection(renderer));
+  const garage = new Garage(look.light);
   player.heading = FACING_WEST + Math.PI;
   const figure = new Figure(PLAYER_LOOK);
   /** Everyone else on foot, each with a figure for every look they have had so far. */
@@ -116,6 +118,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const nose = new Vector3();
   const middle = new Vector3();
+  const bodies: Object3D[] = [];
   let unspent = 0;
   let sinceShadows = 0;
 
@@ -252,6 +255,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     carAt.lerpVectors(car.previousPosition, car.position, blend);
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
+    look.time.value += dt;
     trafficModel.update(blend, camera.position, dt);
     signalLights.update();
     traffic.tidy(camera, dt);
@@ -270,7 +274,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     effects.update(car, road, dt);
     if (props.shadowsStale && ++sinceShadows >= SHADOW_EVERY) {
-      renderer.shadowMap.needsUpdate = true;
+      sun.refresh();
       props.shadowsStale = false;
       sinceShadows = 0;
     }
@@ -313,13 +317,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
+    bodies.length = 0;
+    bodies.push(garage.group, carModel.root, trafficModel.group, figure.root);
+    for (const { looks } of others) for (const f of looks.values()) bodies.push(f.root);
+    sun.aim(block.group, bodies, camera, sim.driving ? carAt : player.feet);
     input.endFrame();
   };
 
   if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
+  update(0);
   await renderer.compileAsync(scene, camera);
+  // Two frames before the first real one: the city's shadows, then those of whatever moves.
+  for (let i = 0; i < 2; i++) {
+    update(0);
+    renderer.render(scene, camera);
+  }
   let last = performance.now();
   document.addEventListener('visibilitychange', () => {
     last = performance.now();
