@@ -42,6 +42,8 @@ export class Simulation {
   driving = false;
   /** Explosions this tick, at road level. */
   readonly blasts: { at: Vector3; ride: Ride }[] = [];
+  /** Where blood goes on the ground this tick, and how big. */
+  readonly spills: { at: Vector3; size: number }[] = [];
   /** Velocity of a car that ran the player over this tick. */
   struckBy: Vector3 | null = null;
   /** The car the player is climbing into. */
@@ -185,6 +187,7 @@ export class Simulation {
   tick(command: Command, pedals: Pedals): void {
     const { player, car, props, traffic, people, world } = this;
     this.blasts.length = 0;
+    this.spills.length = 0;
     this.struckBy = null;
     if (this.theft) this.tickTheft(this.theft, pedals);
     else if (!this.driving) player.tick(command);
@@ -203,6 +206,7 @@ export class Simulation {
       if (runner) {
         this.theft = null;
         this.struckBy = runner.velocity.clone();
+        if (runner.velocity.length() > 6) this.spills.push({ at: player.feet.clone(), size: 0.9 });
         player.struck(runner.velocity);
       }
     }
@@ -224,6 +228,7 @@ export class Simulation {
       if (last !== undefined && this.ticks - last < 300) continue;
       this.hitAt.set(p, this.ticks);
       body.struck(this.car.velocity);
+      this.spills.push({ at: body.feet.clone(), size: 1.1 });
       this.police.report();
     }
   }

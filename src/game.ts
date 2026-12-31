@@ -9,6 +9,7 @@ import { FpsCounter } from './core/fpsCounter';
 import { Input } from './core/input';
 import { DROP, MEET, Mission } from './mission/mission';
 import { TICK, createWorld, groups } from './core/physics';
+import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
 import { PLAYER_LOOK, strangerLook } from './people/looks';
@@ -68,7 +69,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
-  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group);
+  const blood = new Blood();
+  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh);
 
   // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
   const mission = new Mission();
@@ -213,6 +215,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
+      for (const spill of sim.spills) blood.splat(spill.at, spill.size);
       for (const { at, ride } of sim.blasts) {
         effects.explode(at, ride.color, groundBelow(at, 0.5));
         feel.hit(20 * Math.max(0, 1 - at.distanceTo(camera.position) / 70));
@@ -306,7 +309,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   await renderer.compileAsync(scene, camera);

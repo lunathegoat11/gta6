@@ -11,7 +11,7 @@ Overnight build of Crosstown, working in small steps with one commit per step. N
 5. **Pedestrians who flee and dodge.** Done (commit "Pedestrians: a crowd walks..."). Ten people walk the sidewalks, step out of the way of cars coming toward them, and run from fast traffic. Checked in a browser: a walker ran about 45 m from a car driving at them.
 6. **Police chase.** In progress. Crimes (stealing a car, running someone down) raise a 1 to 3 star wanted level shown top right. Police cars take the nearest traffic cars, repaint them navy, and drive at you. Stars drop away after 30 s with no new crime. Verified in a browser: two police cars took up the chase and closed in on the player, and when the stars cleared they stopped.
 7. **One mission with text boxes.** Built. Walk to the yellow ring on the sidewalk, press E to talk to Dana, pick 1 or 2 in the text box. Then drive the car to the blue ring within 90 s and stop there. Failing: time runs out, the car catches fire, or you hit three stars. Enter starts over after a win or a fail. Covered by 8 unit tests; the contact and text box were checked in a browser.
-8. **Stylized blood.** Not started yet.
+8. **Stylized blood.** Built. Red splats on the ground where the player's car runs someone down or where the player is hit hard by a car. Splats stay until the pool of 90 wraps. One draw call. The run-down was checked in a browser; the splats sit just off screen in the screenshot, so look for them yourself.
 
 ## What is broken or missing
 
