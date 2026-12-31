@@ -4,10 +4,12 @@ import type { World } from '@dimforge/rapier3d-compat';
 import { createWorld } from '../src/core/physics';
 import { Player, RADIUS, RUN_SPEED, WALK_SPEED } from '../src/player/player';
 import { layOutBlock } from '../src/world/block';
+import { Props } from '../src/world/props';
 import { Random } from '../src/world/random';
 import { SOLID } from '../src/world/solids';
 
-const { solids } = layOutBlock(1987);
+const plan = layOutBlock(1987);
+const { solids } = plan;
 const buildings = solids.filter((s) => s.shape === 'box' && s.layer === SOLID && s.h > 10);
 let world: World;
 let player: Player;
@@ -25,6 +27,7 @@ const spawn = (x: number, z: number) => {
 
 beforeEach(async () => {
   world = await createWorld(solids);
+  new Props(world, plan.props);
 });
 
 describe('walking', () => {
@@ -91,7 +94,7 @@ describe('walking', () => {
   });
 
   it('can jump onto a parked car, but not walk onto one', () => {
-    const car = solids.find((s) => s.w === 4.5 && s.h === 1 && s.z > 0)!;
+    const car = plan.props.find((p) => p.kind === 'car' && p.solids[0]!.w === 4.5 && p.z > 0)!;
     spawn(car.x + 1.6, car.z + 3); // level with the hood, clear of the cabin
     walk(1.5, 0, -1);
     expect(player.feet.y).toBeLessThan(0.1);

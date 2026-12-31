@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { MathUtils, Vector2, Vector3 } from 'three';
+import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
 import { PLAYER, SOLID, THIN, VEHICLE } from '../world/solids';
+import { LYING, Tumble } from './tumble';
 
 export const RADIUS = 0.3;
 export const HEIGHT = 1.78;
@@ -15,6 +16,17 @@ const OBSTACLES = groups(PLAYER, SOLID | THIN | VEHICLE);
 const STEP_DOWN = 0.3; // drops up to this high are walked down, not fallen
 const FOOT_INSET = 0.03; // keeps the ground check from brushing walls
 const SKIN = 0.02; // gap Rapier keeps around the capsule
+
+const LIGHT = 60; // kilograms the player can shove aside by walking
+const SAFE_JUMP = 3; // leaving a car slower than this does no harm, metres per second
+const ROAD_RASH = 0.0013; // health lost per (m/s)² above that: 20 mph costs 5%, 40 about 30%, 70 knocks you out
+const RISE_TIME = 0.8;
+const OUT_TIME = 3.4;
+const REST = 6; // seconds without harm before health starts to come back
+const HEAL = 0.05; // per second
+
+/** up: walking about. down: tumbling. rising: getting to their feet. out: unconscious. */
+export type Posture = 'up' | 'down' | 'rising' | 'out';
 
 export interface Command {
   /** Desired direction on the ground, length 0 to 1. */
@@ -32,6 +44,17 @@ export class Player {
   /** Ground speed after collisions, for animation. */
   readonly actual = new Vector2();
   grounded = false;
+  /** 1 when well, 0 when knocked out. */
+  health = 1;
+  posture: Posture = 'up';
+  /** How far through getting up, 0 to 1. */
+  rise = 0;
+  /** Which way the body lies while tumbling. */
+  readonly rotation = new Quaternion();
+  readonly previousRotation = new Quaternion();
+  readonly tumble: Tumble;
+  private sinceHurt = REST;
+  private outFor = 0;
   private sinceGround = 1;
   private jumpWanted = 0;
   private body: RAPIER.RigidBody;
@@ -50,7 +73,8 @@ export class Player {
       this.body,
     );
     this.controller = world.createCharacterController(SKIN);
-    this.controller.enableAutostep(0.35, 0.15, false); // curbs yes, car hoods no
+    this.controller.enableAutostep(0.35, 0.15, true); // curbs and fallen poles yes, car hoods no
+    this.tumble = new Tumble(world);
     this.controller.setMaxSlopeClimbAngle(MathUtils.degToRad(50));
     this.feet.copy(spawn);
     this.previous.copy(spawn);
@@ -77,17 +101,106 @@ export class Player {
     this.actual.set(0, 0);
     this.grounded = false;
     this.jumpWanted = 0;
+    this.posture = 'up';
+    this.tumble.stop();
     this.body.setEnabled(true);
     this.body.setTranslation({ x: feet.x, y: feet.y + this.centre, z: feet.z }, true);
   }
 
+  /** Leaves a moving car at the given place. The faster it was going, the more it hurts. */
+  bailOut(feet: Vector3, velocity: Vector3): void {
+    this.placeAt(feet);
+    this.body.setEnabled(false);
+    this.posture = 'down';
+    this.tumble.start(new Vector3(feet.x, feet.y + 0.85, feet.z), velocity);
+    this.lieAsTumbling();
+    this.previous.copy(this.feet);
+    this.previousRotation.copy(this.rotation);
+    const speed = Math.hypot(velocity.x, velocity.z);
+    this.hurt(ROAD_RASH * Math.max(0, speed - SAFE_JUMP) ** 2);
+  }
+
+  hurt(amount: number): void {
+    if (amount <= 0 || this.posture === 'out') return;
+    this.health = Math.max(0, this.health - amount);
+    this.sinceHurt = 0;
+  }
+
+  /** Slow recovery. Call every tick, driving or not. */
+  recover(): void {
+    this.sinceHurt += TICK;
+    if (this.sinceHurt > REST && this.posture !== 'out') this.health = Math.min(1, this.health + HEAL * TICK);
+  }
+
+  /** Feet stand for the lowest point while lying down. */
+  private lieAsTumbling(): void {
+    this.feet.copy(this.tumble.position);
+    this.feet.y -= LYING;
+    this.rotation.copy(this.tumble.rotation);
+  }
+
+  private tickTumble(): void {
+    this.previousRotation.copy(this.rotation);
+    const atRest = this.tumble.tick();
+    this.lieAsTumbling();
+    // Walls and parked cars add to it. Sliding along the road loses far less than this per tick.
+    if (this.tumble.knock > 2) this.hurt(0.0022 * this.tumble.knock ** 2);
+    if (!atRest) return;
+    if (this.health <= 0) {
+      this.posture = 'out';
+      this.outFor = 0;
+      return;
+    }
+    this.placeAt(this.roomToStand());
+    this.posture = 'rising';
+    this.rise = 0;
+  }
+
+  /** The nearest place to where the player lies that a standing person fits. */
+  private roomToStand(): Vector3 {
+    const spot = new Vector3();
+    for (const away of [0, 0.4, 0.8, 1.3, 2]) {
+      for (let i = 0; i < (away ? 8 : 1); i++) {
+        spot.copy(this.feet);
+        spot.x += Math.cos((i * Math.PI) / 4) * away;
+        spot.z += Math.sin((i * Math.PI) / 4) * away;
+        const down = this.world.castRay(
+          new RAPIER.Ray({ x: spot.x, y: this.feet.y + 1, z: spot.z }, { x: 0, y: -1, z: 0 }), 4, true, undefined,
+          groups(PLAYER, SOLID),
+        );
+        if (!down) continue;
+        spot.y = this.feet.y + 1 - down.timeOfImpact + 0.03;
+        const blocked = this.world.intersectionWithShape(
+          { x: spot.x, y: spot.y + this.centre, z: spot.z }, { x: 0, y: 0, z: 0, w: 1 }, this.shape, undefined, OBSTACLES,
+          this.collider,
+        );
+        if (!blocked) return spot;
+      }
+    }
+    return spot.copy(this.feet);
+  }
+
   jump(): void {
+    if (this.posture !== 'up') return;
     this.jumpWanted = BUFFER;
   }
 
   /** One physics tick. Call before world.step(). */
   tick(command: Command): void {
     this.previous.copy(this.feet);
+    if (this.posture === 'down') return this.tickTumble();
+    if (this.posture === 'out') {
+      this.outFor += TICK;
+      if (this.outFor < OUT_TIME) return;
+      this.placeAt(this.spawn);
+      this.health = 1;
+      return;
+    }
+    if (this.posture === 'rising') {
+      this.rise = Math.min(1, this.rise + TICK / RISE_TIME);
+      if (this.rise === 1) this.posture = 'up';
+      return;
+    }
     const v = this.velocity;
     const speed = command.run ? RUN_SPEED : WALK_SPEED;
     // Quick to respond on the ground, little steering in the air.
@@ -115,6 +228,7 @@ export class Player {
     if (wanted.x || wanted.y || wanted.z) {
       this.controller.computeColliderMovement(this.collider, wanted, undefined, OBSTACLES);
       moved = this.controller.computedMovement();
+      this.shoveLitter();
     }
     if (v.y > 0 && moved.y < wanted.y * 0.5) v.y = 0; // bumped its head
     // Kept apart from velocity: feeding collisions back in stops the player at every curb.
@@ -130,6 +244,17 @@ export class Player {
       v.set(0, 0, 0);
     }
     this.body.setNextKinematicTranslation({ x: this.feet.x, y: this.feet.y + this.centre, z: this.feet.z });
+  }
+
+  /** Rapier can do this itself, but then a person walking into a parked car pushes it down the street. */
+  private shoveLitter(): void {
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const hit = this.controller.computedCollision(i);
+      const body = hit?.collider?.parent();
+      if (!body || !body.isDynamic() || body.mass() > LIGHT) continue;
+      const push = body.mass() * 0.35;
+      body.applyImpulse({ x: this.velocity.x * push, y: body.mass() * 0.15, z: this.velocity.z * push }, true);
+    }
   }
 
   /** Looks for ground within reach below the feet and, if there is some, stands on it. */

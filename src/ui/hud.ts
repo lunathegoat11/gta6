@@ -1,8 +1,8 @@
 const HELP = {
   walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'],
-    ['E', 'get in the car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
-  drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out'],
-    ['R', 'reset the car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
+    ['E', 'get in the car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
+  drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
+    ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   fly: [['Mouse', 'look'], ['W A S D', 'fly'], ['E', 'up'], ['Q', 'down'], ['Shift', 'faster'],
     ['Scroll', 'speed'], ['F', 'back to playing'], ['H', 'hide']],
 } as const;
@@ -20,9 +20,28 @@ export function addHud(root: HTMLElement) {
   const help = add('hud help');
   const speed = add('speed');
   const prompt = add('prompt');
-  speed.innerHTML = '<b>0</b> mph';
+  const body = add('body');
+  body.innerHTML = 'You<div class="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
+  const blackout = add('blackout');
+  blackout.textContent = 'Out cold';
+  speed.innerHTML = '<b>0</b> mph<div class="health" role="meter" aria-label="Car condition" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
   speed.hidden = prompt.hidden = true;
   const digits = speed.querySelector('b')!;
+  const meter = (parent: HTMLElement) => {
+    const gauge = parent.querySelector<HTMLElement>('.health')!;
+    const bar = gauge.querySelector('i')!;
+    let shown = -1;
+    return (value: number) => {
+      const percent = Math.ceil(value * 100);
+      if (percent === shown) return;
+      shown = percent;
+      bar.style.transform = `scaleX(${percent / 100})`;
+      gauge.dataset['state'] = percent > 60 ? 'good' : percent > 25 ? 'hurt' : 'bad';
+      gauge.setAttribute('aria-valuenow', String(percent));
+    };
+  };
+  const setCarMeter = meter(speed);
+  const setBodyMeter = meter(body);
   let message = '';
   let messageUntil = 0;
   let shownSpeed = 0;
@@ -45,6 +64,16 @@ export function addHud(root: HTMLElement) {
       const shown = performance.now() < messageUntil ? message : text;
       if (prompt.textContent !== shown) prompt.textContent = shown;
       if (prompt.hidden !== !shown) prompt.hidden = !shown;
+    },
+    /** Both from 0 to 1. The player's own bar only shows when it isn't full. */
+    setHealth(car: number, player: number): void {
+      setCarMeter(car);
+      setBodyMeter(player);
+      if (body.hidden !== player >= 1) body.hidden = player >= 1;
+    },
+    /** Fades to black while the player is unconscious. */
+    setOut(out: boolean): void {
+      blackout.classList.toggle('on', out);
     },
     /** Metres per second, or null when not driving. */
     setSpeed(value: number | null): void {

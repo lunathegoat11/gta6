@@ -9,4 +9,16 @@ npm run dev
 ```
 
 Then open the address it prints. `npm run build` makes the production version in `dist/`, and
-`npm test` runs the collision tests.
+`npm test` runs the physics tests.
+
+## Controls
+
+| Key | On foot | Driving |
+| --- | --- | --- |
+| W A S D | walk | gas, brake, steer |
+| Space | jump | handbrake |
+| E | get in | get out, or bail out if the car is moving |
+| R | | repair the car and put it back on its wheels |
+| T | reset the street and the car | reset the street |
+| F | fly camera | fly camera |
+| H | show or hide help | show or hide help |

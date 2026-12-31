@@ -3,6 +3,7 @@ import {
   Mesh, MeshLambertMaterial, PlaneGeometry,
 } from 'three';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
+import type { PropKind, PropPlan } from './props';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
 import { SignBatch } from './signs';
@@ -41,11 +42,30 @@ class BlockBuilder {
   cylinders = new ShapeBatch(new CylinderGeometry(0.5, 0.5, 1, 12), lambert());
   cones = new ShapeBatch(new ConeGeometry(0.5, 1, 12), lambert());
   blobs = new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true));
+  /** Things that can be knocked over are kept apart, so the rest of the city never has to be updated. */
+  loose = {
+    boxes: new ShapeBatch(new BoxGeometry(), lambert()),
+    cylinders: new ShapeBatch(new CylinderGeometry(0.5, 0.5, 1, 12), lambert()),
+    blobs: new ShapeBatch(new IcosahedronGeometry(0.5, 1), lambert(true)),
+  };
   signs = new SignBatch();
   solids: Solid[] = [];
+  props: PropPlan[] = [];
   nextShop = 0;
 
   constructor(private rnd: Random) {}
+
+  /** Everything that build() adds to the loose batches and to the solids becomes one movable thing. */
+  private prop(kind: PropKind, x: number, y: number, z: number, build: () => void): void {
+    const batches = Object.values(this.loose);
+    const before = batches.map((b) => b.matrices.length);
+    const firstSolid = this.solids.length;
+    build();
+    const parts = batches
+      .map((batch, i) => ({ batch, from: before[i]!, to: batch.matrices.length }))
+      .filter((p) => p.to > p.from);
+    this.props.push({ kind, x, y, z, parts, solids: this.solids.splice(firstSolid) });
+  }
 
   /** Adds an invisible collision box standing on y = base. */
   private block(x: number, base: number, z: number, w: number, h: number, d: number, layer = SOLID): void {
@@ -231,10 +251,14 @@ class BlockBuilder {
     for (const side of [-1, 1]) {
       const curb = side * (HALF_Z - 0.8);
       for (let x = -56; x <= 56; x += 28) {
-        this.cylinders.stand(x, CURB, curb, 0.18, 7.5, 0.18, metal);
-        this.post(x, CURB, curb, 0.18, 7.5);
-        this.boxes.stand(x, 7.5, curb + side * 1.1, 0.12, 0.12, 2.4, metal);
-        this.boxes.stand(x, 7.35, curb + side * 2.2, 0.3, 0.14, 0.8, 0xe8e2c8);
+        this.cylinders.stand(x, CURB, curb, 0.42, 0.05, 0.42, 0x2c3033); // base plate, left behind when it snaps
+        this.prop('lamp', x, CURB, curb, () => {
+          this.loose.cylinders.stand(x, CURB, curb, 0.18, 7.5, 0.18, metal);
+          this.post(x, CURB, curb, 0.18, 7.5);
+          this.loose.boxes.stand(x, 7.5, curb + side * 1.1, 0.12, 0.12, 2.4, metal);
+          this.loose.boxes.stand(x, 7.35, curb + side * 2.2, 0.3, 0.14, 0.8, 0xe8e2c8);
+          this.block(x, 7.4, curb + side * 1.4, 0.2, 0.2, 2.4, THIN);
+        });
       }
       for (let x = -46; x <= 50; x += 12) {
         const height = rnd.range(3.8, 4.8);
@@ -247,27 +271,53 @@ class BlockBuilder {
         });
         this.blobs.add(x, height + 1, curb, crown, crown * 0.95, crown, rnd.pick([0x4f7a3a, 0x5d8742, 0x426b35]));
       }
-      this.cylinders.stand(side * 22, CURB, curb, 0.34, 0.75, 0.34, 0xb3332a);
-      this.post(side * 22, CURB, curb, 0.34, 0.85);
-      this.blobs.add(side * 22, CURB + 0.78, curb, 0.36, 0.3, 0.36, 0xb3332a);
+      this.cylinders.stand(side * 22, CURB, curb, 0.4, 0.06, 0.4, 0x2c3033);
+      this.prop('hydrant', side * 22, CURB, curb, () => {
+        this.loose.cylinders.stand(side * 22, CURB, curb, 0.34, 0.75, 0.34, 0xb3332a);
+        this.post(side * 22, CURB, curb, 0.34, 0.85);
+        this.loose.blobs.add(side * 22, CURB + 0.78, curb, 0.36, 0.3, 0.36, 0xb3332a);
+        this.loose.cylinders.add(side * 22, CURB + 0.52, curb, 0.16, 0.56, 0.16, 0xd8d2c0, { z: Math.PI / 2 });
+      });
       for (let i = 0; i < 12; i++) {
         const s = rnd.range(0.6, 0.95);
-        this.blobs.add(
-          rnd.pick([-34, 6, 33]) + rnd.range(-1.2, 1.2), CURB + s * 0.35, curb - side * rnd.range(0, 0.7),
-          s, s * 0.8, s, 0x1d1e21,
-        );
+        const x = rnd.pick([-34, 6, 33]) + rnd.range(-1.2, 1.2);
+        const z = curb - side * rnd.range(0, 0.7);
+        this.prop('bag', x, CURB, z, () => {
+          this.loose.blobs.add(x, CURB + s * 0.38, z, s, s * 0.8, s, 0x1d1e21);
+          const across = s * 0.76;
+          this.solids.push({ shape: 'ball', x, y: CURB + across / 2, z, w: across, h: across, d: across, layer: THIN });
+        });
       }
       for (const end of [-1, 1]) {
         const x = end * (HALF_X - 0.7);
-        this.cylinders.stand(x, CURB, curb, 0.2, 5.6, 0.2, metal);
-        this.post(x, CURB, curb, 0.2, 5.6);
-        this.boxes.stand(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, metal);
-        this.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, CAB);
-        [0xd0392b, 0xe0a020, 0x37a34a].forEach((c, i) =>
-          this.blobs.add(x + end * 4.6, 5.4 - i * 0.33, curb + side * 0.2, 0.24, 0.24, 0.16, c));
+        this.cylinders.stand(x, CURB, curb, 0.46, 0.05, 0.46, 0x2c3033);
+        this.prop('signal', x, CURB, curb, () => {
+          this.loose.cylinders.stand(x, CURB, curb, 0.2, 5.6, 0.2, metal);
+          this.post(x, CURB, curb, 0.2, 5.6);
+          this.loose.boxes.stand(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, metal);
+          this.block(x + end * 2.4, 5.5, curb, 5, 0.14, 0.14, THIN);
+          this.loose.boxes.stand(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, CAB);
+          this.block(x + end * 4.6, 4.5, curb, 0.4, 1.1, 0.4, THIN);
+          [0xd0392b, 0xe0a020, 0x37a34a].forEach((c, i) =>
+            this.loose.blobs.add(x + end * 4.6, 5.4 - i * 0.33, curb + side * 0.2, 0.24, 0.24, 0.16, c));
+        });
       }
     }
     this.subwayEntrance(HALF_X - 1.7, 4);
+  }
+
+  /** Litter bins, clear of the walking line down the middle of the sidewalk. */
+  trashCans(): void {
+    const green = 0x2f4a3d;
+    for (const side of [-1, 1]) for (const x of [-62, -28.5, 16, 41, 60]) {
+      const z = side * (HALF_Z - 0.75);
+      this.prop('can', x, CURB, z, () => {
+        this.loose.cylinders.stand(x, CURB, z, 0.56, 0.86, 0.56, green);
+        this.loose.cylinders.stand(x, CURB + 0.82, z, 0.62, 0.07, 0.62, 0x22352c);
+        this.loose.blobs.add(x, CURB + 0.88, z, 0.46, 0.2, 0.46, 0xc9c2b2);
+        this.post(x, CURB, z, 0.58, 0.9);
+      });
+    }
   }
 
   subwayEntrance(x: number, z: number): void {
@@ -283,21 +333,26 @@ class BlockBuilder {
     this.block(x, CURB, z + 2.5, 1.9, 1.1, 0.1, THIN);
   }
 
-  /** Parked stand-ins. Cars you can drive arrive in step 3. */
+  /** A parked car: simpler than the one you drive, but heavy, and it can be shunted. */
   car(x: number, z: number, alongZ: boolean, color: number): void {
+    this.prop('car', x, 0, z, () => this.carShapes(x, z, alongZ, color));
+  }
+
+  private carShapes(x: number, z: number, alongZ: boolean, color: number): void {
+    const { boxes, cylinders } = this.loose;
     const y = alongZ ? Math.PI / 2 : 0;
     const at = (f: number, s: number): [number, number] => (alongZ ? [x + s, z - f] : [x + f, z + s]);
-    this.boxes.stand(x, 0.35, z, 4.5, 0.65, 1.8, color, { y });
+    boxes.stand(x, 0.35, z, 4.5, 0.65, 1.8, color, { y });
     const [cx, cz] = at(-0.25, 0);
     // Reaches the road, so feet cannot slide under the bumper.
     this.block(x, 0, z, alongZ ? 1.8 : 4.5, 1, alongZ ? 4.5 : 1.8);
     this.block(cx, 1, cz, alongZ ? 1.6 : 2.3, 0.58, alongZ ? 2.3 : 1.6);
-    this.boxes.stand(cx, 1, cz, 2.3, 0.55, 1.6, 0x1f2830, { y });
-    this.boxes.stand(cx, 1.5, cz, 2, 0.08, 1.55, color, { y });
-    if (color === CAB) this.boxes.stand(cx, 1.58, cz, 0.3, 0.2, 0.8, 0xf6f1df, { y });
+    boxes.stand(cx, 1, cz, 2.3, 0.55, 1.6, 0x1f2830, { y });
+    boxes.stand(cx, 1.5, cz, 2, 0.08, 1.55, color, { y });
+    if (color === CAB) boxes.stand(cx, 1.58, cz, 0.3, 0.2, 0.8, 0xf6f1df, { y });
     for (const f of [-1.4, 1.4]) for (const s of [-0.82, 0.82]) {
       const [wx, wz] = at(f, s);
-      this.cylinders.add(wx, 0.34, wz, 0.68, 0.24, 0.68, 0x17181a, { y, x: Math.PI / 2 });
+      cylinders.add(wx, 0.34, wz, 0.68, 0.24, 0.68, 0x17181a, { y, x: Math.PI / 2 });
     }
   }
 
@@ -339,12 +394,16 @@ export function layOutBlock(seed: number): BlockBuilder {
   b.buildings();
   b.streetFurniture();
   b.parkedCars();
+  b.trashCans();
   return b;
 }
 
-export function createBlock(seed: number): { group: Group; solids: Solid[] } {
+export function createBlock(seed: number) {
   const b = layOutBlock(seed);
   const group = new Group();
   group.add(createRoad(), ...[b.boxes, b.paint, b.glass, b.cylinders, b.cones, b.blobs].map((s) => s.build()), b.signs.build());
-  return { group, solids: b.solids };
+  // Props need to find the drawn copy that belongs to each batch.
+  const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build()] as const));
+  group.add(...looseMeshes.values());
+  return { group, solids: b.solids, props: b.props, looseMeshes };
 }

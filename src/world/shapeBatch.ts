@@ -7,7 +7,7 @@ export interface Turn { x?: number; y?: number; z?: number }
 
 /** Collects many copies of one shape, then draws them all in a single call. */
 export class ShapeBatch {
-  private matrices: Matrix4[] = [];
+  readonly matrices: Matrix4[] = [];
   private colors: Color[] = [];
 
   constructor(private geometry: BufferGeometry, private material: Material, private castShadow = true) {}

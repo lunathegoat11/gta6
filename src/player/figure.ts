@@ -1,13 +1,17 @@
 import {
-  BoxGeometry, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector3,
+  BoxGeometry, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3,
 } from 'three';
-import { RUN_SPEED, WALK_SPEED, type Player } from './player';
+import { HEIGHT, RUN_SPEED, WALK_SPEED, type Player } from './player';
+import { LYING } from './tumble';
 
 const COAT = 0x44613f;
 const SKIN = 0xb07a55;
 const JEANS = 0x2c3650;
 const BEANIE = 0xd9632b;
 const SHOE = 0xe8e2d2;
+
+const UP = new Vector3(0, 1, 0);
+const HALF = HEIGHT / 2;
 
 const cube = new BoxGeometry();
 
@@ -40,6 +44,10 @@ export class Figure {
   private air = 0;
   private facing: number;
   private drawnY: number | null = null;
+  private flail = 0;
+  private upright = new Quaternion();
+  private lying = new Quaternion();
+  private middle = new Vector3();
 
   constructor(facing: number) {
     this.facing = facing;
@@ -71,6 +79,37 @@ export class Figure {
       new CircleGeometry(0.42, 20).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: false }),
     );
+  }
+
+  /** Tumbling, lying still, or getting up again. turn is how the body lies. */
+  updateDown(player: Player, at: Vector3, turn: Quaternion, ground: number, dt: number): void {
+    const { velocity } = player.tumble;
+    const loose = player.posture === 'down' ? Math.min(1, velocity.length() / 6) : 0;
+    this.flail += dt * (4 + velocity.length());
+    if (player.posture !== 'rising') {
+      this.lying.copy(turn);
+      this.middle.copy(at).setY(at.y + LYING);
+      if (velocity.lengthSq() > 4) this.facing = Math.atan2(velocity.x, velocity.z);
+    }
+    // The body turns around its middle on the ground and around its feet when standing.
+    const up = MathUtils.smootherstep(player.posture === 'rising' ? player.rise : 0, 0.15, 1);
+    this.upright.setFromAxisAngle(UP, this.facing);
+    this.root.quaternion.slerpQuaternions(this.lying, this.upright, up);
+    this.body.position.y = -HALF * (1 - up);
+    this.root.position.lerpVectors(this.middle, at, up);
+    const crouch = Math.sin(up * Math.PI);
+    [0, 1].forEach((i) => {
+      const wave = Math.sin(this.flail + i * 2.4) * loose;
+      this.hips[i]!.rotation.x = -0.35 * (1 - up) - wave * 0.7 - crouch * 1.2;
+      this.knees[i]!.rotation.x = 0.5 * (1 - up) + Math.abs(wave) * 0.9 + crouch * 1.5;
+      this.shoulders[i]!.rotation.x = -wave * 1.4 - crouch * 0.6;
+      this.shoulders[i]!.rotation.z = (i ? 1 : -1) * (0.06 + 0.5 * (1 - up) + Math.abs(wave) * 0.8);
+      this.elbows[i]!.rotation.x = -0.4 - Math.abs(wave);
+    });
+    this.body.rotation.x = crouch * 0.5;
+    this.drawnY = null;
+    this.stride = this.effort = 0;
+    this.placeShadow(at, ground);
   }
 
   /** at is the smoothed position between physics ticks; ground is the height below it. */
@@ -107,7 +146,11 @@ export class Figure {
     this.body.position.y = Math.abs(Math.cos(this.stride)) * walk * 0.05;
 
     this.root.position.set(at.x, this.drawnY, at.z);
-    this.root.rotation.y = this.facing;
+    this.root.rotation.set(0, this.facing, 0);
+    this.placeShadow(at, ground);
+  }
+
+  private placeShadow(at: Vector3, ground: number): void {
     const lift = Math.max(0, at.y - ground);
     this.shadow.position.set(at.x, ground + 0.035, at.z);
     this.shadow.scale.setScalar(1 + lift * 0.3);

@@ -1,9 +1,12 @@
 import { Vector2 } from 'three';
 
-const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'Space', 'ShiftLeft', 'ShiftRight',
+const KEYS = [
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'KeyT', 'Space', 'ShiftLeft', 'ShiftRight',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-]);
+] as const;
+/** Asking about a key that isn't in the list above is a type error, not a key that never works. */
+type GameKey = (typeof KEYS)[number];
+const GAME_KEYS = new Set<string>(KEYS);
 
 /**
  * Keyboard and mouse state. Clicking captures the mouse; dragging works as a
@@ -68,12 +71,12 @@ export class Input {
     }
   }
 
-  down(...codes: string[]): boolean {
+  down(...codes: GameKey[]): boolean {
     return codes.some((c) => this.held.has(c));
   }
 
   /** +1, 0 or -1 from two opposing sets of keys. */
-  axis(plus: string[], minus: string[]): number {
+  axis(plus: GameKey[], minus: GameKey[]): number {
     return Number(this.down(...plus)) - Number(this.down(...minus));
   }
 
@@ -88,7 +91,7 @@ export class Input {
   }
 
   /** True once per key press, even if the key was released before this frame. */
-  takePress(code: string): boolean {
+  takePress(code: GameKey): boolean {
     return this.pressed.delete(code);
   }
   takeLook(out: Vector2): Vector2 {

@@ -34,11 +34,13 @@ original characters, businesses and missions.
 
 ## Phase B: driving
 
-3. **One car.** (built, awaiting approval) Rapier raycast vehicle, body lean, handbrake, chase camera, enter and exit.
+3. **One car.** (built) Rapier raycast vehicle, body lean, handbrake, chase camera, enter and exit.
    Tuned after playtest: gas works against the handbrake, slides hold an angle, grip returns over about 0.7 s, skid marks.
    Gets as many tuning rounds as it needs.
    *Done when:* driving in circles is fun with nothing else to do.
-4. **Crashes.** Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.
+4. **Crashes.** (built, awaiting approval) Knock over lamps, hydrants and trash. Impact damage, sparks, smoke. The car can flip.
+   Added on request: bailing out of a moving car, with injuries that depend on speed. The player's
+   health bar came forward from step 8 for this.
    *Done when:* hitting something at 20 and at 80 km/h feels clearly different.
 
 ## Phase C: a street that reacts
@@ -51,7 +53,7 @@ original characters, businesses and missions.
 
 ## Phase D: a crime game
 
-8. **Combat, blood and ragdolls.** Punching, one gun, health, stylized blood with pooled
+8. **Combat, blood and ragdolls.** Punching, one gun, stylized blood with pooled
    particles and decals. Includes a blood setting: off, low or full.
 9. **Police.** Calls from step 7 raise a wanted level. Officers on foot, then cars, then
    losing them by breaking line of sight.

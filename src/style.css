@@ -40,6 +40,17 @@ canvas { display: block; touch-action: none; cursor: grab; }
   font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgb(0 0 0 / 70%);
 }
 .speed b { font-size: 46px; line-height: 1; }
+.health { width: 118px; height: 5px; margin: 7px 0 0 auto; border-radius: 3px; overflow: hidden; background: rgb(12 14 18 / 60%); }
+.health i { display: block; height: 100%; background: #e9e2cf; transform-origin: right; transition: transform .18s ease-out, background-color .18s; }
+.health[data-state='hurt'] i { background: #f0b323; }
+.health[data-state='bad'] i { background: #e5492f; }
+.body { position: fixed; right: 20px; bottom: 84px; pointer-events: none; text-align: right; font-weight: 650; text-shadow: 0 1px 6px rgb(0 0 0 / 70%); }
+.body[hidden] { display: none; }
+.blackout {
+  position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0;
+  background: #08090b; color: #e9e2cf; font-size: 44px; font-weight: 700; transition: opacity .5s;
+}
+.blackout.on { opacity: 1; transition: opacity 1.4s .9s; }
 .prompt {
   position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); pointer-events: none;
   padding: 9px 16px; border-radius: 6px; background: rgb(12 14 18 / 82%); font-weight: 650; white-space: pre;

@@ -3,7 +3,8 @@ import {
   MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HALF_LENGTH, RIDE, WHEELS, WHEEL_RADIUS, type Car } from './car';
+import { HALF_LENGTH, RIDE, WHEELS, WHEEL_RADIUS, type Car, type Impact } from './car';
+import { Dents } from './dents';
 
 const BODY = 0xb23a2e;
 const STRIPE = 0xeee3cc;
@@ -24,12 +25,16 @@ function slab(
   color: number, w: number, h: number, d: number, y: number, z: number,
   { front = 0, back = 0, sides = 0 } = {}, x = 0,
 ): BufferGeometry {
-  const g = new BoxGeometry(w, h, d);
+  // Cut into pieces of about 25 cm, so dents have something to bend.
+  const pieces = (size: number) => Math.max(1, Math.round(size / 0.25));
+  const g = new BoxGeometry(w, h, d, pieces(w), pieces(h), pieces(d));
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) < 0) continue;
-    p.setZ(i, p.getZ(i) + (p.getZ(i) > 0 ? -front : back));
-    p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * sides);
+    // Full lean at the top edge, none at the bottom, in proportion to how far out the point is.
+    const up = p.getY(i) / h + 0.5;
+    const along = p.getZ(i) / d;
+    p.setZ(i, p.getZ(i) - 2 * Math.abs(along) * (along > 0 ? front : -back) * up);
+    p.setX(i, p.getX(i) - 2 * (p.getX(i) / w) * sides * up);
   }
   g.computeVertexNormals();
   return paint(g.translate(x, y, z), color);
@@ -43,6 +48,7 @@ export class CarModel {
   private wheels: Group[] = [];
   private tires: Mesh[] = [];
   private tail: MeshBasicMaterial;
+  private dents: Dents;
   private spin = [0, 0, 0, 0];
   private roll = 0;
   private pitch = 0;
@@ -66,13 +72,14 @@ export class CarModel {
         slab(BODY, 0.2, 0.12, 0.12, 0.34, 0.55, {}, s * 0.92),
       ]),
     ]);
-    const paintwork = new Mesh(body, new MeshLambertMaterial({ vertexColors: true }));
+    const paintwork = new Mesh(body, new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     paintwork.receiveShadow = true;
     this.tail = new MeshBasicMaterial({ color: 0x6b1712 });
     const lamps = new Mesh(
       mergeGeometries([-1, 1].map((s) => new BoxGeometry(0.42, 0.13, 0.05).translate(s * 0.62, 0.03, -HALF_LENGTH))),
       this.tail,
     );
+    this.dents = new Dents([paintwork.geometry, lamps.geometry]);
     this.shell.add(paintwork, lamps);
     this.root.add(this.shell);
 
@@ -95,6 +102,19 @@ export class CarModel {
       new PlaneGeometry(2.7, 5.3).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({ map: softRectangle(), transparent: true, depthWrite: false }),
     );
+  }
+
+  /** Bends the bodywork where it was hit. */
+  crumple(impact: Impact, car: Car): void {
+    this.flat.copy(car.rotation).invert();
+    this.dents.hit(
+      this.up.copy(impact.point).sub(car.position).applyQuaternion(this.flat),
+      new Vector3().copy(impact.direction).applyQuaternion(this.flat), impact.strength, impact.spread,
+    );
+  }
+
+  repair(): void {
+    this.dents.repair();
   }
 
   /** at and turn are smoothed between physics ticks; ground is the height below the car. */
