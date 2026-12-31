@@ -18,6 +18,7 @@ export class Input {
   private look = new Vector2();
   private scroll = 0;
   private dragging = false;
+  private clicked = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -35,7 +36,10 @@ export class Input {
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.locked) return;
+      if (this.locked) {
+        if (e.button === 0) this.clicked = true;
+        return;
+      }
       this.dragging = true;
       canvas.setPointerCapture(e.pointerId);
     });
@@ -94,6 +98,12 @@ export class Input {
   takePress(code: GameKey): boolean {
     return this.pressed.delete(code);
   }
+  /** True once per click while the game has the mouse. The click that hands it over doesn't count. */
+  takeClick(): boolean {
+    const c = this.clicked;
+    this.clicked = false;
+    return c;
+  }
   takeLook(out: Vector2): Vector2 {
     out.copy(this.look);
     this.look.set(0, 0);
@@ -107,5 +117,6 @@ export class Input {
   /** Drops presses nobody used, so they don't fire later. */
   endFrame(): void {
     this.pressed.clear();
+    this.clicked = false;
   }
 }

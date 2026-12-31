@@ -1,5 +1,5 @@
 const HELP = {
-  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'],
+  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click or Q', 'punch'],
     ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],

@@ -12,7 +12,6 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
-import { loadRig, RiggedFigure, type RigAssets } from './player/rigged';
 import { PLAYER_LOOK, strangerLook } from './people/looks';
 import type { Command, Player } from './player/player';
 import { Simulation } from './simulation';
@@ -30,8 +29,6 @@ const SEED = 1987;
 const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fill
 const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
-/** Metres from the camera within which other people are drawn as full rigs. Farther off they are the cheap figure. */
-const RIG_RANGE = 10;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
 const STOPPED = 3; // metres per second
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
@@ -63,26 +60,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
   const { props, player, car, traffic, people } = sim;
   const garage = new Garage(streetReflection(renderer));
-  let figure: Figure | RiggedFigure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
-  /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
-  // Near people get the rigged body; far ones the cheap drawn figure. Each person keeps one of each per look.
-  const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure | RiggedFigure>());
-  const drawnOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure | RiggedFigure>());
+  player.heading = FACING_WEST + Math.PI;
+  const figure = new Figure(PLAYER_LOOK);
+  /** Everyone else on foot, each with a figure for every look they have had so far. */
+  const others = [...people.all, ...sim.crowd.all].map((who) => ({ who, looks: new Map<object, Figure>() }));
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
   const feel = new CrashFeel();
-  // The player's body is a rigged Mixamo character once its files load; until then the drawn figure stays.
-  let rig: RigAssets | null = null;
-  loadRig().then((loaded) => {
-    rig = loaded;
-    const body = new RiggedFigure(loaded, FACING_WEST + Math.PI, PLAYER_LOOK);
-    scene.remove(figure.root, figure.shadow);
-    figure = body;
-    scene.add(body.root, body.shadow);
-  }).catch(() => { /* keep the drawn figure */ });
   const blood = new Blood();
   scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh);
 
@@ -168,9 +155,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
     command.z = (-right * sin - forward * cos) * scale;
     command.run = input.fast;
     if (active && !sim.driving && input.takePress('Space')) player.jump();
+    if (active && !sim.driving && !sim.theft && (input.takePress('KeyQ') || input.takeClick())) player.punch();
   };
 
-  const drawPerson = (f: Figure | RiggedFigure, who: Player, blend: number, dt: number) => {
+  const drawPerson = (f: Figure, who: Player, blend: number, dt: number) => {
     drawn.lerpVectors(who.previous, who.feet, blend);
     if (who.posture === 'up') return f.update(who, drawn, groundBelow(drawn, 0.5), dt);
     drawnTurn.slerpQuaternions(who.previousRotation, who.rotation, blend);
@@ -283,22 +271,18 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (!sim.driving) drawPerson(figure, player, blend, dt);
     figure.shadow.visible = !sim.driving;
-    [...people.all, ...sim.crowd.all].forEach((p, i) => {
-      const rigs = looksOf[i]!;
-      const drawn = drawnOf[i]!;
-      for (const f of [...rigs.values(), ...drawn.values()]) f.root.visible = f.shadow.visible = false;
-      if (!p.active) return;
-      const look = strangerLook(p.face);
-      const near = rig !== null && p.body.feet.distanceTo(camera.position) < RIG_RANGE;
-      const store = near ? rigs : drawn;
-      let f = store.get(look);
+    for (const { who, looks } of others) {
+      for (const f of looks.values()) f.visible = false;
+      if (!who.active) continue;
+      const look = strangerLook(who.face);
+      let f = looks.get(look);
       if (!f) {
-        store.set(look, (f = near && rig ? new RiggedFigure(rig, 0, look) : new Figure(0, look)));
+        looks.set(look, (f = new Figure(look)));
         scene.add(f.root, f.shadow);
       }
-      f.root.visible = f.shadow.visible = true;
-      drawPerson(f, p.body, blend, dt);
-    });
+      f.visible = true;
+      drawPerson(f, who.body, blend, dt);
+    }
     hud.setSpeed(sim.driving ? car.speed : null);
     hud.setHealth(car.health, player.health);
     hud.setOut(player.posture === 'out' && !sim.driving);

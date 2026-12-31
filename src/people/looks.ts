@@ -1,15 +1,31 @@
-export interface Look { coat: number; skin: number; pants: number; hair: number; shoes: number; hat: boolean }
+export interface Look {
+  coat: number; shirt: number; skin: number; pants: number; hair: number; shoes: number;
+  hat: boolean;
+  /** Hair down to the shoulders. */
+  long: boolean;
+  /** Height compared with the player. */
+  tall: number;
+}
 
-/** The player, for now: green coat and an orange beanie, easy to find in a crowd. */
-export const PLAYER_LOOK: Look = { coat: 0x44613f, skin: 0xb07a55, pants: 0x2c3650, hair: 0xd9632b, shoes: 0xe8e2d2, hat: true };
+/** The player: green coat and an orange beanie, easy to find in a crowd. */
+export const PLAYER_LOOK: Look = {
+  coat: 0x44613f, shirt: 0xd9d4c6, skin: 0xb07a55, pants: 0x2c3650, hair: 0xd9632b, shoes: 0xe8e2d2, hat: true, long: false, tall: 1,
+};
+
+const person = (
+  coat: number, shirt: number, skin: number, pants: number, hair: number, shoes: number, tall: number, extra: 'hat' | 'long' | null = null,
+): Look => ({ coat, shirt, skin, pants, hair, shoes, tall, hat: extra === 'hat', long: extra === 'long' });
 
 const STRANGERS: Look[] = [
-  { coat: 0x4a5a72, skin: 0xc99a78, pants: 0x33353b, hair: 0x1c1714, shoes: 0x2a2420, hat: false },
-  { coat: 0x8a3f36, skin: 0x8a5a3c, pants: 0x2b3245, hair: 0x15130f, shoes: 0xd9d5cc, hat: false },
-  { coat: 0x9a937e, skin: 0xe0b594, pants: 0x4b4238, hair: 0x6e6a66, shoes: 0x3a2d22, hat: false },
-  { coat: 0x2f3338, skin: 0x6b432c, pants: 0x55606e, hair: 0x15130f, shoes: 0xb9b4a8, hat: false },
-  { coat: 0x5b6e52, skin: 0xd0a282, pants: 0x2a2c31, hair: 0x3b2a1c, shoes: 0x4a4038, hat: true },
-  { coat: 0xb98a3e, skin: 0xa8714c, pants: 0x383c4c, hair: 0x241a14, shoes: 0x24201d, hat: false },
+  person(0x4a5a72, 0xe3dfd4, 0xc99a78, 0x33353b, 0x1c1714, 0x2a2420, 1.02),
+  person(0x8a3f36, 0x2a2b2f, 0x8a5a3c, 0x2b3245, 0x15130f, 0xd9d5cc, 0.94, 'long'),
+  person(0x9a937e, 0x5b6470, 0xe0b594, 0x4b4238, 0x6e6a66, 0x3a2d22, 0.98),
+  person(0x2f3338, 0xb8463a, 0x6b432c, 0x55606e, 0x15130f, 0xb9b4a8, 1.05),
+  person(0x5b6e52, 0xd8c9a0, 0xd0a282, 0x2a2c31, 0x3b2a1c, 0x4a4038, 1, 'hat'),
+  person(0xb98a3e, 0x2f3b52, 0xa8714c, 0x383c4c, 0x241a14, 0x24201d, 0.93, 'long'),
+  person(0x3d5b66, 0xe8e4da, 0xe3bd9f, 0x6b5a45, 0x9a6a35, 0xe2ddd0, 0.95, 'long'),
+  person(0x6d4b5e, 0x1f2125, 0x7a4d33, 0x23262e, 0x0f0d0b, 0x5a4636, 1.03),
+  person(0xc9c3b4, 0x3a4a3c, 0x9b6a48, 0x3b4a66, 0x2b1f17, 0x35302b, 0.99, 'hat'),
 ];
 
 export const strangerLook = (face: number): Look => STRANGERS[face % STRANGERS.length]!;

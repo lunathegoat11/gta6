@@ -16,8 +16,10 @@ const buildings = solids.filter((s) => s.shape === 'box' && s.layer === SOLID &&
 let world: World;
 let player: Player;
 
+/** seconds are for someone who walks 3.2 m/s; slower walkers get longer, so they cover the same ground. */
 const walk = (seconds: number, x: number, z: number, run = false) => {
-  for (let i = 0; i < seconds * 60; i++) {
+  const ticks = seconds * 60 * (run || (!x && !z) ? 1 : 3.2 / WALK_SPEED);
+  for (let i = 0; i < ticks; i++) {
     player.tick({ x, z, run });
     world.step();
   }

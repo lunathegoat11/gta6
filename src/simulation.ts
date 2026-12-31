@@ -111,6 +111,7 @@ export class Simulation {
     if (way === 1) {
       // Standing still, but turned to the car.
       player.velocity.copy(target.position).sub(player.feet).setY(0).normalize();
+      player.turnTo(Math.atan2(player.velocity.x, player.velocity.z));
       player.actual.set(0, 0);
     }
     player.reaching = ease;

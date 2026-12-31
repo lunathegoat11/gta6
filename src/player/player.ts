@@ -6,8 +6,8 @@ import { LYING, Tumble } from './tumble';
 
 export const RADIUS = 0.3;
 export const HEIGHT = 1.78;
-export const WALK_SPEED = 3.2;
-export const RUN_SPEED = 6.6;
+export const WALK_SPEED = 2.2; // a brisk walk; the walk clip itself covers 1.8
+export const RUN_SPEED = 5.8;
 const JUMP_SPEED = 6.4; // about 1.1 m high: enough to hop onto a car hood
 const COYOTE = 0.1; // seconds you can still jump after leaving an edge
 const BUFFER = 0.12; // seconds a jump pressed too early is remembered
@@ -28,6 +28,15 @@ const HEAL = 0.05; // per second
 
 /** up: walking about. down: tumbling. rising: getting to their feet. out: unconscious. */
 export type Posture = 'up' | 'down' | 'rising' | 'out';
+
+/** Seconds from the start of a punch until it lands, and until the arm is back. */
+export const PUNCH = { lands: 0.3, ends: 0.66 };
+const FLINCH = 0.5; // seconds a hit keeps someone from doing much else
+const TURN = 11; // how quickly people turn to where they are going, per second
+const FASTEST_TURN = 9; // and at most, radians per second
+
+/** What someone does with themselves while standing. */
+export type Stance = 'easy' | 'look' | 'guard';
 
 export interface Command {
   /** Desired direction on the ground, length 0 to 1. */
@@ -50,6 +59,15 @@ export class Player {
   posture: Posture = 'up';
   /** Arms out toward a car door, 0 to 1. For drawing. */
   reaching = 0;
+  /** Which way they face, as an angle from +z toward +x. */
+  heading = 0;
+  stance: Stance = 'easy';
+  /** Seconds into a punch, or -1. */
+  swing = -1;
+  /** The punch reaches its target this tick. */
+  landing = false;
+  /** Seconds since they were last hit without going down. */
+  flinch = Infinity;
   /** How far through getting up, 0 to 1. */
   rise = 0;
   /** Which way the body lies while tumbling. */
@@ -111,6 +129,8 @@ export class Player {
     this.jumpWanted = 0;
     this.posture = 'up';
     this.reaching = 0;
+    this.swing = -1;
+    this.landing = false;
     this.tumble.stop();
     this.body.setEnabled(true);
     this.body.setTranslation({ x: feet.x, y: feet.y + this.centre, z: feet.z }, true);
@@ -172,6 +192,8 @@ export class Player {
 
   /** Feet stand for the lowest point while lying down. */
   private lieAsTumbling(): void {
+    const { x, z } = this.tumble.velocity;
+    if (x * x + z * z > 4) this.heading = Math.atan2(x, z);
     this.feet.copy(this.tumble.position);
     this.feet.y -= LYING;
     this.rotation.copy(this.tumble.rotation);
@@ -218,6 +240,38 @@ export class Player {
     return spot.copy(this.feet);
   }
 
+  /** Throws a punch, unless one is under way. */
+  punch(): boolean {
+    if (this.posture !== 'up' || this.swing >= 0 || !this.grounded || this.flinch < FLINCH) return false;
+    this.swing = 0;
+    return true;
+  }
+
+  /** Takes a hit standing up. push is the velocity it adds. */
+  stagger(push: Vector3, harm: number): void {
+    this.flinch = 0;
+    this.swing = -1;
+    this.velocity.x += push.x;
+    this.velocity.z += push.z;
+    this.hurt(harm);
+  }
+
+  /** Turns toward a heading, quickly but never at once. */
+  turnTo(heading: number): void {
+    const off = Math.atan2(Math.sin(heading - this.heading), Math.cos(heading - this.heading));
+    this.heading += MathUtils.clamp(off * (1 - Math.exp(-TURN * TICK)), -FASTEST_TURN * TICK, FASTEST_TURN * TICK);
+  }
+
+  private act(): void {
+    this.flinch += TICK;
+    this.landing = false;
+    if (this.swing < 0) return;
+    const before = this.swing;
+    this.swing += TICK;
+    this.landing = before < PUNCH.lands && this.swing >= PUNCH.lands;
+    if (this.swing >= PUNCH.ends) this.swing = -1;
+  }
+
   jump(): void {
     if (this.posture !== 'up') return;
     this.jumpWanted = BUFFER;
@@ -240,7 +294,11 @@ export class Player {
       return;
     }
     const v = this.velocity;
-    const speed = command.run ? RUN_SPEED : WALK_SPEED;
+    this.act();
+    let speed = command.run ? RUN_SPEED : WALK_SPEED;
+    if (this.swing >= 0) speed = Math.min(speed, WALK_SPEED * 0.45);
+    if (this.flinch < FLINCH) speed *= 0.3;
+    if (command.x !== 0 || command.z !== 0) this.turnTo(Math.atan2(command.x, command.z));
     // Quick to respond on the ground, little steering in the air.
     const grip = 1 - Math.exp(-(this.grounded ? 14 : 3) * TICK);
     v.x += (command.x * speed - v.x) * grip;
