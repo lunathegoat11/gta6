@@ -1,0 +1,204 @@
+import { MathUtils, Vector3, type Camera } from 'three';
+import { Random } from '../world/random';
+
+/** A sound that goes on and moves about: how loud it is follows from how far away it is. */
+interface Voice { gain: GainNode; pan: StereoPannerNode; pitch: AudioParam[]; filter: BiquadFilterNode }
+
+const SIRENS = 2;
+
+/** Everything one hears, made from oscillators and noise. Nothing is downloaded. */
+export class Sound {
+  private ctx = new AudioContext();
+  private master = this.ctx.createGain();
+  private noise: AudioBuffer;
+  private sirens: Voice[] = [];
+  private engine: Voice;
+  private tires: Voice;
+  private muted = false;
+  private time = 0;
+  private right = new Vector3();
+  private to = new Vector3();
+  private rnd = new Random(12);
+  private lastCrash = 0;
+
+  constructor() {
+    const { ctx, master } = this;
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -14;
+    limit.ratio.value = 8;
+    master.gain.value = 0.55;
+    master.connect(limit).connect(ctx.destination);
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = this.rnd.range(-1, 1);
+
+    // The city never goes quiet: a low rumble with a little air in it.
+    for (const [cut, level] of [[110, 0.16], [900, 0.012]] as const) {
+      const n = this.hiss();
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = cut;
+      const g = ctx.createGain();
+      g.gain.value = level;
+      n.connect(f).connect(g).connect(master);
+    }
+    for (let i = 0; i < SIRENS; i++) this.sirens.push(this.voice(['sawtooth', 'square'], [1, 1.007], 1500, 1.1));
+    this.engine = this.voice(['sawtooth', 'square', 'sawtooth'], [1, 0.5, 1.51], 420, 0.8);
+    this.tires = this.voice([], [], 1700, 3, true);
+  }
+
+  private hiss(): AudioBufferSourceNode {
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noise;
+    n.loop = true;
+    n.start();
+    return n;
+  }
+
+  private voice(shapes: OscillatorType[], ratios: number[], cut: number, q: number, noisy = false): Voice {
+    const { ctx } = this;
+    const filter = ctx.createBiquadFilter();
+    filter.type = noisy ? 'bandpass' : 'lowpass';
+    filter.frequency.value = cut;
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const pan = ctx.createStereoPanner();
+    const pitch = shapes.map((type, i) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = 100;
+      o.detune.value = 1200 * Math.log2(ratios[i]!);
+      const part = ctx.createGain();
+      part.gain.value = 1 / shapes.length;
+      o.connect(part).connect(filter);
+      o.start();
+      return o.frequency;
+    });
+    if (noisy) this.hiss().connect(filter);
+    filter.connect(gain).connect(pan).connect(this.master);
+    return { gain, pan, pitch, filter };
+  }
+
+  toggle(): boolean {
+    this.muted = !this.muted;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.04);
+    return this.muted;
+  }
+
+  /** Browsers only let a page make noise once the player has pressed something. */
+  wake(): void {
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** How loud something at a place is, and from which side it comes. */
+  private place(at: Vector3, camera: Camera, reach: number): { loud: number; side: number; far: number } {
+    this.to.copy(at).sub(camera.position);
+    const far = this.to.length();
+    this.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    return { loud: 1 / (1 + (far / reach) ** 2), side: MathUtils.clamp((this.to.dot(this.right) / Math.max(far, 4)) * 0.8, -0.8, 0.8), far };
+  }
+
+  /** Each frame. sirens are the places of patrol cars at work. car is null while the player walks. */
+  update(camera: Camera, dt: number, sirens: readonly Vector3[], car: { speed: number; throttle: number; skid: number; power: number } | null): void {
+    this.time += dt;
+    const now = this.ctx.currentTime;
+    const near = [...sirens].sort((a, b) => a.distanceToSquared(camera.position) - b.distanceToSquared(camera.position));
+    this.sirens.forEach((v, i) => {
+      const at = near[i];
+      if (!at) {
+        v.gain.gain.setTargetAtTime(0, now, 0.25);
+        return;
+      }
+      const { loud, side, far } = this.place(at, camera, 30);
+      // A slow wail far off, the quick yelp once they are close.
+      const fast = far < 38;
+      const t = this.time * (fast ? 3.1 : 0.24) + i * 0.41;
+      const swing = fast ? (t % 1) ** 0.7 : 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
+      for (const p of v.pitch) p.setTargetAtTime(640 + 780 * swing, now, 0.012);
+      v.filter.frequency.setTargetAtTime(700 + 2400 * loud, now, 0.1);
+      v.gain.gain.setTargetAtTime(0.13 * loud * (i ? 0.7 : 1), now, 0.08);
+      v.pan.pan.setTargetAtTime(side, now, 0.08);
+    });
+    const { engine, tires } = this;
+    if (car) {
+      // Four gears: the note climbs, drops and climbs again.
+      const speed = Math.abs(car.speed);
+      const gear = Math.min(3, Math.floor(speed / 9.5));
+      const revs = 0.28 + 0.72 * Math.min(1, (speed - gear * 9.5) / (9.5 + gear * 2)) + (gear === 0 ? 0 : 0.12);
+      for (const p of engine.pitch) p.setTargetAtTime((38 + 92 * revs) * (0.85 + 0.25 * car.power), now, 0.07);
+      engine.filter.frequency.setTargetAtTime(180 + 900 * revs * (0.45 + 0.55 * Math.abs(car.throttle)), now, 0.06);
+      engine.gain.gain.setTargetAtTime(0.09 + 0.1 * Math.abs(car.throttle), now, 0.08);
+      tires.gain.gain.setTargetAtTime(car.skid > 0.25 ? Math.min(0.13, car.skid * 0.13) : 0, now, 0.05);
+    } else {
+      engine.gain.gain.setTargetAtTime(0, now, 0.15);
+      tires.gain.gain.setTargetAtTime(0, now, 0.05);
+    }
+  }
+
+  /** A burst of noise that dies away, through a filter that closes. */
+  private burst(delay: number, length: number, from: number, to: number, level: number, side: number, type: BiquadFilterType = 'lowpass'): void {
+    const { ctx } = this;
+    const at = ctx.currentTime + delay;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(from, at);
+    f.frequency.exponentialRampToValueAtTime(to, at + length);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level, at);
+    g.gain.exponentialRampToValueAtTime(0.0008, at + length);
+    const p = ctx.createStereoPanner();
+    p.pan.value = side;
+    n.connect(f).connect(g).connect(p).connect(this.master);
+    n.start(at, this.rnd.range(0, 1.2), length + 0.05);
+  }
+
+  private thump(delay: number, from: number, to: number, length: number, level: number): void {
+    const { ctx } = this;
+    const at = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(to, at + length);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level, at);
+    g.gain.exponentialRampToValueAtTime(0.0008, at + length);
+    o.connect(g).connect(this.master);
+    o.start(at);
+    o.stop(at + length + 0.02);
+  }
+
+  shot(at: Vector3, camera: Camera): void {
+    const { loud, side, far } = this.place(at, camera, 26);
+    const late = far / 340;
+    this.burst(late, 0.05, 9000, 1800, 0.9 * loud, side); // the crack, the body, then the street answering
+    this.burst(late, 0.24, 2600, 240, 0.75 * loud, side);
+    this.thump(late, 170, 45, 0.13, 0.7 * loud);
+    this.burst(late + 0.09, 0.75, 900, 160, 0.16 * Math.sqrt(loud), -side * 0.5);
+  }
+
+  /** strength is a change of speed in metres per second. */
+  crash(at: Vector3, camera: Camera, strength: number): void {
+    if (this.time - this.lastCrash < 0.07 || strength < 1.2) return;
+    this.lastCrash = this.time;
+    const { loud, side } = this.place(at, camera, 24);
+    const hard = Math.min(1, strength / 14);
+    this.thump(0, 120, 38, 0.16 + hard * 0.14, (0.3 + hard * 0.6) * loud);
+    this.burst(0, 0.12 + hard * 0.3, 3800, 300, (0.18 + hard * 0.6) * loud, side);
+    if (hard > 0.35) for (let i = 0; i < 6; i++) this.burst(0.04 + i * this.rnd.range(0.02, 0.07), 0.05, 7500, 5200, 0.16 * hard * loud, side, 'highpass'); // glass
+  }
+
+  punch(at: Vector3, camera: Camera): void {
+    const { loud, side } = this.place(at, camera, 9);
+    this.thump(0, 190, 60, 0.09, 0.75 * loud);
+    this.burst(0, 0.06, 2400, 500, 0.5 * loud, side);
+  }
+
+  explosion(at: Vector3, camera: Camera): void {
+    const { loud, side } = this.place(at, camera, 60);
+    this.thump(0, 95, 24, 0.9, 1.1 * loud);
+    this.burst(0, 1.6, 2800, 70, 1.1 * loud, side);
+    this.burst(0.25, 2.4, 700, 50, 0.5 * loud, -side);
+  }
+}

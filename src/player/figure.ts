@@ -214,7 +214,8 @@ export class Figure {
   }
 
   /** A pistol for the right hand. */
-  private draw(): void {
+  draw(): void {
+    if (this.gun) return;
     const g = new Group();
     const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number) => {
       const m = new Mesh(new BoxGeometry(w, h, d), new MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.6 }));

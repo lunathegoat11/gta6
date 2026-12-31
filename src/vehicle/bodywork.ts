@@ -455,7 +455,7 @@ function build(kind: CarKind): Bodywork {
   for (const z of [-axle, axle]) {
     pair(liner(z));
     const side = surface(d, z, 4)[0];
-    trim.push(...[1, -1].map((s) => paint(new TorusGeometry(ARCH + 0.006, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2).translate(s * (side - 0.004), WHEEL, z), kind === 'suv' || kind === 'van' ? DARK : SEAM)));
+    trim.push(...[1, -1].map((s) => paint(new TorusGeometry(ARCH + 0.006, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2).translate(s * (side - 0.024), WHEEL, z), kind === 'suv' || kind === 'van' ? DARK : SEAM)));
   }
   // The gaps around hood and trunk.
   const hood = d.cabin.base[1] + 0.02;

@@ -2,6 +2,7 @@ import { Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry,
 import type { Car, Impact } from '../vehicle/car';
 import type { Ride } from '../vehicle/ride';
 import { scorch } from '../vehicle/shapes';
+import type { Shot } from '../police/police';
 import type { Knock } from '../world/props';
 import { Random } from '../world/random';
 import { Debris } from './debris';
@@ -20,7 +21,8 @@ const TRIM = new Color(0x24262a);
 const CHROME = new Color(0xb8bdc1);
 const PAPER = [new Color(0xe6e0cf), new Color(0xc7a67a), new Color(0x7f9aa8)];
 const JET_SECONDS = 25;
-const BLOOD = new Color(0xa1101a);
+const BLOOD = new Color(0x4c0508);
+const BRASS = new Color(0xc79a3c);
 const STILL = new Vector3();
 
 /** Everything a crash throws up: sparks, dust, bits of car, engine smoke, and water from hydrants. */
@@ -106,6 +108,27 @@ export class CrashEffects {
         for (let i = 0; i < 7; i++) this.bit(point, direction, car.velocity, 4, GLASS, 0.08, ground, 9);
       }
     }
+  }
+
+  /** Smoke from the barrel, the shell falling out of it, and chips or sparks where the bullet ends. */
+  shot({ from, to, normal, hit }: Shot, ground: number): void {
+    const { rnd } = this;
+    this.v.copy(to).sub(from).normalize();
+    const way = this.v.clone();
+    for (let i = 0; i < 2; i++) this.puffs.emit(this.at.copy(from).addScaledVector(way, 0.15 + i * 0.2), {
+      velocity: this.v.copy(way).multiplyScalar(0.9 - i * 0.3).setY(0.35), ground, life: 0.5 + i * 0.25, drag: 3, lift: 0.5, size: 0.06, grow: 0.42, color: STEAM, alpha: 0.24,
+    });
+    this.spin.set(rnd.range(-20, 20), rnd.range(-20, 20), 0);
+    this.debris.throw(from, this.v.set(-way.z * 1.7, 1.9, way.x * 1.7), this.spin, 0.045, 0.016, 0.016, BRASS, ground, 6);
+    if (hit === 'player') {
+      for (let i = 0; i < 9; i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.035, ground, 5);
+      return;
+    }
+    if (!normal) return;
+    for (let i = 0; i < (hit === 'car' ? 9 : 4); i++) this.spark(to, normal, STILL, 4.5, to.y < 0.3 ? to.y : ground);
+    if (hit === 'car') return;
+    for (let i = 0; i < 4; i++) this.puff(to, normal, 1.7, { ground, life: 0.5 + i * 0.12, size: 0.07, grow: 0.5, color: DUST, alpha: 0.42, lift: 0.15 });
+    for (let i = 0; i < 4; i++) this.bit(to, normal, STILL, 2.4, DUST, 0.04, ground, 4);
   }
 
   /** A fist lands: a small puff and a few drops. */

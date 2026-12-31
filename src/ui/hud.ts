@@ -1,5 +1,5 @@
 const HELP = {
-  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click or Q', 'punch'],
+  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click or Q', 'punch'], ['M', 'sound'],
     ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
@@ -30,6 +30,10 @@ export function addHud(root: HTMLElement) {
   const dialogue = add('dialogue');
   dialogue.hidden = true;
   warning.setAttribute('role', 'alert');
+  const pain = add('pain');
+  let shownPain = 0;
+  const busted = add('busted');
+  busted.innerHTML = '<b>Busted</b><span>You walk free a few hours later</span>';
   const blackout = add('blackout');
   blackout.textContent = 'Out cold';
   speed.innerHTML = '<b>0</b> mph<div class="health" role="meter" aria-label="Car condition" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
@@ -104,15 +108,25 @@ export function addHud(root: HTMLElement) {
         })),
       );
     },
-    /** 0 to 3 stars; nothing is shown at 0. */
-    setWanted(stars: number): void {
-      const text = stars > 0 ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
+    /** 0 to 5 stars; nothing is shown at 0. They blink while the police have lost the player. */
+    setWanted(stars: number, searching: boolean): void {
+      const text = stars > 0 ? '★'.repeat(stars) + '☆'.repeat(5 - stars) : '';
+      wanted.classList.toggle('lost', searching);
       if (wanted.textContent !== text) wanted.textContent = text;
       if (wanted.hidden !== !text) wanted.hidden = !text;
     },
     /** Fades to black while the player is unconscious. */
     setOut(out: boolean): void {
       blackout.classList.toggle('on', out);
+    },
+    /** The arrest, across the whole screen. */
+    setBusted(on: boolean): void {
+      busted.classList.toggle('on', on);
+    },
+    /** Being hit: the edges of the screen turn red and clear again. 0 to 1. */
+    setPain(amount: number): void {
+      const shown = amount < 0.02 ? 0 : Math.round(amount * 50) / 50;
+      if (shown !== shownPain) pain.style.opacity = String((shownPain = shown));
     },
     /** Metres per second, or null when not driving. */
     setSpeed(value: number | null): void {

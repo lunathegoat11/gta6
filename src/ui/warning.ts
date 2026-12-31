@@ -7,6 +7,7 @@ export function showWarning(root: HTMLElement, onEnter: () => void): void {
         <h1><span class="gate-age">18+</span> Adults only</h1>
         <p>This game contains violence, blood and gore, crime and strong language.
            It is intended for people aged 18 or over.</p>
+        <p>It has flashing lights. Turning on “Reduce motion” in your system settings makes them gentle.</p>
         <p>By choosing Enter you confirm that you are at least 18.</p>
         <div class="gate-buttons">
           <button type="button" class="enter">Enter</button>

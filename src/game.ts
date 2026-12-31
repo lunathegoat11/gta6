@@ -11,6 +11,10 @@ import { DROP, MEET, Mission } from './mission/mission';
 import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
+import { Gunfire } from './effects/gunfire';
+import { LightBars } from './effects/lightBars';
+import { Sound } from './audio/sound';
+import { Radar } from './ui/radar';
 import { Figure } from './player/figure';
 import { PLAYER_LOOK, officerLook, strangerLook } from './people/looks';
 import type { Command, Player } from './player/player';
@@ -19,7 +23,7 @@ import { SignalLights } from './traffic/signalLights';
 import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
 import { RIDE, type Pedals } from './vehicle/car';
-import { NAMES } from './vehicle/ride';
+import { NAMES, Ride, SIZES } from './vehicle/ride';
 import { Garage } from './vehicle/carBody';
 import { CarModel } from './vehicle/carModel';
 import { SkidMarks } from './vehicle/skidMarks';
@@ -77,7 +81,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const effects = new CrashEffects();
   const feel = new CrashFeel();
   const blood = new Blood();
-  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh);
+  const gunfire = new Gunfire();
+  const lightBars = new LightBars(traffic.patrols);
+  const sound = new Sound();
+  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group);
 
   // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
   const mission = new Mission();
@@ -93,6 +100,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const dropRing = marker(DROP, 0x4fc3f7);
   scene.add(meetRing, dropRing);
   let shownPhase = '';
+  let pain = 0;
+  let wasWell = 1;
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 500);
   root.replaceChildren(renderer.domElement);
@@ -102,6 +111,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const fly = new FlyCamera(camera);
   const counter = new FpsCounter(root, renderer);
   const hud = addHud(root);
+  const radar = new Radar(root);
+  for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
 
   const resize = () => {
@@ -123,6 +134,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const nose = new Vector3();
   const middle = new Vector3();
   const bodies: Object3D[] = [];
+  // Patrol cars only turn up where nobody is looking.
+  const inView = new Vector3();
+  sim.police.hidden = (x, z) => {
+    const far = Math.hypot(x - camera.position.x, z - camera.position.z);
+    if (far < 45) return false;
+    inView.set(x, 1, z).project(camera);
+    return far > 150 || inView.z > 1 || Math.abs(inView.x) > 1.15;
+  };
   let unspent = 0;
   let sinceShadows = 0;
 
@@ -177,6 +196,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const update = (dt: number) => {
     if (input.takePress('KeyH')) hud.toggleHelp();
+    if (input.takePress('KeyM')) hud.flash(sound.toggle() ? 'Sound off' : 'Sound on');
     if (input.takePress('KeyF')) {
       flying = !flying;
       hud.setMode(flying ? 'fly' : sim.driving ? 'drive' : 'walk');
@@ -228,12 +248,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const spill of sim.spills) blood.splat(spill.at, spill.size);
+      for (const shot of sim.police.shots) {
+        gunfire.fire(shot);
+        effects.shot(shot, groundBelow(shot.from, 0.5));
+        sound.shot(shot.from, camera);
+        if (shot.hit === 'player') {
+          blood.splat(player.feet, 0.45);
+          feel.hit(5);
+        }
+      }
       for (const { at, on } of sim.punches) {
+        sound.punch(at, camera);
         effects.punch(at, on.feet.y);
         if (at.distanceTo(player.feet) < 4) feel.hit(on === player ? 5 : 2.5);
       }
       for (const { at, ride } of sim.blasts) {
         effects.explode(at, ride.color, groundBelow(at, 0.5));
+        sound.explosion(at, camera);
         feel.hit(20 * Math.max(0, 1 - at.distanceTo(camera.position) / 70));
       }
       if (player.posture === 'down' && player.tumble.velocity.length() > 3 && player.tumble.velocity.y < 1) {
@@ -247,6 +278,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       for (const impact of car.impacts) {
         effects.hit(impact, car.velocity, car.ride.color, groundBelow(impact.point, 0.1));
         carModel.crumple(impact, car);
+        sound.crash(impact.point, camera, impact.strength);
         if (sim.driving) feel.hit(impact.strength);
       }
       for (const crash of traffic.crashes) {
@@ -254,6 +286,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         // The player's own crashes already have effects.
         if (crash.point.distanceTo(car.position) < 5 && car.impacts.length > 0) continue;
         effects.hit(crash, crash.velocity, crash.car.ride.color, groundBelow(crash.point, 0.1));
+        sound.crash(crash.point, camera, crash.strength);
       }
       unspent -= TICK;
     }
@@ -263,6 +296,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
     look.time.value += dt;
+    gunfire.update(dt);
+    lightBars.update((c) => sim.police.stars > 0 && c.ride.occupant !== 'stranger' && sim.police.cars.includes(c), blend, camera, dt);
+    const sirens = sim.police.stars > 0 ? sim.police.patrols.filter((p) => p.crew > 0 && p.car.state === 'chasing').map((p) => p.car.position) : [];
+    sound.update(camera, dt, sirens, sim.driving ? { speed: car.speed, throttle: pedals.throttle, skid: Math.max(...car.skid), power: SIZES[car.ride.kind].power } : null);
     trafficModel.update(blend, camera.position, dt);
     signalLights.update();
     traffic.tidy(camera, dt);
@@ -302,7 +339,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
     hud.setSpeed(sim.driving ? car.speed : null);
     hud.setHealth(car.health, player.health);
     hud.setOut(player.posture === 'out' && !sim.driving);
-    hud.setWanted(sim.police.stars);
+    hud.setWanted(sim.police.stars, sim.police.wanted.searching);
+    hud.setBusted(sim.police.busted > 0);
+    if (player.health < wasWell - 0.01) pain = Math.min(1, pain + 0.35 + (wasWell - player.health) * 2);
+    wasWell = player.health;
+    pain *= Math.exp(-2.2 * dt);
+    hud.setPain(Math.max(pain, player.health < 0.3 && player.posture !== 'out' ? 0.35 : 0));
 
     let fov = 62;
     if (flying) {
@@ -324,6 +366,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
+    const marks = mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [];
+    camera.getWorldDirection(middle);
+    radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.police, marks, dt);
     bodies.length = 0;
     bodies.push(garage.group, carModel.root, trafficModel.group, figure.root);
     for (const { looks } of others) for (const f of looks.values()) bodies.push(f.root);
@@ -335,7 +380,31 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   update(0);
+  // Everyone who may turn up is made and shown once, just in front of the camera. Done during play, each first
+  // appearance would cost a stutter.
+  const warm: Figure[] = [];
+  camera.getWorldDirection(middle);
+  for (const { who, looks, lookOf } of others) {
+    const faces = lookOf === officerLook ? [sim.police.officers.findIndex((o) => o === who)] : [who.active ? who.face : warm.length];
+    for (const face of faces) {
+      const look = lookOf(face);
+      let f = looks.get(look);
+      if (!f) {
+        looks.set(look, (f = new Figure(look)));
+        scene.add(f.root, f.shadow);
+      }
+      if (lookOf === officerLook) f.draw();
+      f.visible = true;
+      f.root.position.copy(camera.position).addScaledVector(middle, 6).setY(0.2);
+      f.root.traverse((o) => { o.visible = true; });
+      warm.push(f);
+    }
+  }
+  for (const kind of ['police', 'suv'] as const) garage.bodyOf(new Ride(kind, 0xdfe3e8)).root.position.copy(camera.position).addScaledVector(middle, 9).setY(0);
+  gunfire.fire({ from: middle.clone().multiplyScalar(5).add(camera.position), to: middle.clone().multiplyScalar(9).add(camera.position), normal: new Vector3(0, 1, 0), hit: null });
+  gunfire.update(0.001);
   await renderer.compileAsync(scene, camera);
+  renderer.render(scene, camera);
   // Two frames before the first real one: the city's shadows, then those of whatever moves.
   for (let i = 0; i < 2; i++) {
     update(0);
