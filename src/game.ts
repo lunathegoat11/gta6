@@ -1,11 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
-  Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer,
+  Color, CylinderGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
+  Quaternion, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import { CrashFeel } from './core/crashFeel';
 import { ChaseCamera, FlyCamera, FollowCamera } from './core/cameras';
 import { FpsCounter } from './core/fpsCounter';
 import { Input } from './core/input';
+import { DROP, MEET, Mission } from './mission/mission';
 import { TICK, createWorld, groups } from './core/physics';
 import { CrashEffects } from './effects/crashEffects';
 import { Figure } from './player/figure';
@@ -67,6 +69,21 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const effects = new CrashEffects();
   const feel = new CrashFeel();
   scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group);
+
+  // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
+  const mission = new Mission();
+  const marker = (at: { x: number; z: number }, color: number): Mesh => {
+    const ring = new Mesh(
+      new CylinderGeometry(1.4, 1.4, 4, 16, 1, true),
+      new MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false }),
+    );
+    ring.position.set(at.x, 2, at.z);
+    return ring;
+  };
+  const meetRing = marker(MEET, 0xf4c430);
+  const dropRing = marker(DROP, 0x4fc3f7);
+  scene.add(meetRing, dropRing);
+  let shownPhase = '';
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 500);
   root.replaceChildren(renderer.domElement);
@@ -153,9 +170,22 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     const near = sim.carInReach();
     if (!flying && input.takePress('KeyE')) {
-      if (sim.driving) getOut();
+      if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
+      else if (sim.driving) getOut();
       else sim.enter(pedals);
     }
+    if (mission.phase === 'talk') {
+      if (input.takePress('Digit1')) mission.pick(0);
+      else if (input.takePress('Digit2')) mission.pick(1);
+    }
+    if ((mission.phase === 'won' || mission.phase === 'failed') && input.takePress('Enter')) mission.again();
+    if (mission.phase !== shownPhase) {
+      shownPhase = mission.phase;
+      hud.setDialogue(mission.dialogue);
+    }
+    meetRing.visible = mission.phase === 'meet';
+    dropRing.visible = mission.phase === 'drive';
+    hud.setObjective(mission.objective);
     if (!flying && sim.driving && input.takePress('KeyR')) {
       if (car.ride.burning || car.ride.burnt) hud.flash('Too late to repair this one');
       else if (car.velocity.length() < STOPPED) car.setUpright();
@@ -168,7 +198,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const { driving } = sim;
     const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
     const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
-    hud.setPrompt(flying ? '' : door ? door : stuck ? 'R  Flip the car back' : '');
+    const talk = mission.phase === 'meet' && mission.wait && !driving ? 'E  Talk to Dana' : '';
+    hud.setPrompt(flying ? '' : talk || door || (stuck ? 'R  Flip the car back' : ''));
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     if (!flying && !driving) follow.turn(input);
     readControls();
@@ -177,6 +208,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
     unspent += dt * feel.timeScale(dt);
     while (unspent >= TICK) {
       sim.tick(command, pedals);
+      mission.tick({
+        playerX: player.feet.x, playerZ: player.feet.z, inCar: sim.driving, carX: car.position.x, carZ: car.position.z,
+        carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
+      });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const { at, ride } of sim.blasts) {
         effects.explode(at, ride.color, groundBelow(at, 0.5));
@@ -271,7 +306,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission } });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   await renderer.compileAsync(scene, camera);

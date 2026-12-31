@@ -25,6 +25,10 @@ export function addHud(root: HTMLElement) {
   const warning = add('warning');
   const wanted = add('wanted');
   wanted.hidden = true;
+  const objective = add('objective');
+  objective.hidden = true;
+  const dialogue = add('dialogue');
+  dialogue.hidden = true;
   warning.setAttribute('role', 'alert');
   const blackout = add('blackout');
   blackout.textContent = 'Out cold';
@@ -79,6 +83,26 @@ export function addHud(root: HTMLElement) {
     setWarning(text: string): void {
       if (warning.textContent !== text) warning.textContent = text;
       if (warning.hidden !== !text) warning.hidden = !text;
+    },
+    /** The mission's current goal, or '' for none. */
+    setObjective(text: string): void {
+      if (objective.textContent !== text) objective.textContent = text;
+      if (objective.hidden !== !text) objective.hidden = !text;
+    },
+    /** A text box with lines and numbered choices; null hides it. */
+    setDialogue(box: { lines: string[]; choices: string[] } | null): void {
+      if (!box) {
+        if (!dialogue.hidden) dialogue.hidden = true;
+        return;
+      }
+      dialogue.hidden = false;
+      dialogue.replaceChildren(
+        ...box.lines.map((line) => Object.assign(document.createElement('p'), { textContent: line })),
+        ...box.choices.map((choice, i) => Object.assign(document.createElement('button'), {
+          textContent: box.choices.length > 1 ? `${i + 1}  ${choice}` : choice,
+          className: 'choice',
+        })),
+      );
     },
     /** 0 to 3 stars; nothing is shown at 0. */
     setWanted(stars: number): void {

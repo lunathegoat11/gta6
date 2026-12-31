@@ -63,4 +63,19 @@ canvas { display: block; touch-action: none; cursor: grab; }
   position: fixed; right: 20px; top: 16px; pointer-events: none;
   padding: 6px 12px; border-radius: 6px; background: rgb(12 14 18 / 82%); color: #f4c430; font-size: 22px; letter-spacing: 2px;
 }
-.warning[hidden], .speed[hidden], .prompt[hidden], .wanted[hidden] { display: none; }
+.warning[hidden], .speed[hidden], .prompt[hidden], .wanted[hidden], .objective[hidden], .dialogue[hidden] { display: none; }
+.objective {
+  position: fixed; left: 20px; top: 16px; pointer-events: none; padding: 6px 12px; border-radius: 6px;
+  background: rgb(12 14 18 / 82%); color: #f4f1ea; font-size: 15px; font-weight: 600;
+}
+.dialogue {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(620px, 92vw);
+  padding: 16px 18px; border-radius: 8px; background: rgb(12 14 18 / 92%); color: #f4f1ea; font-size: 16px; line-height: 1.45;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+.dialogue p { margin: 0 0 12px; }
+.dialogue .choice {
+  display: block; width: 100%; margin-top: 6px; padding: 8px 12px; border: 1px solid #5b6270; border-radius: 6px;
+  background: #1d2129; color: #f4f1ea; font: inherit; text-align: left; cursor: pointer;
+}
+.dialogue .choice:hover { background: #2a303b; }
