@@ -46,6 +46,8 @@ export class Ride {
   burning = false;
   /** Blown up. It never drives again. */
   burnt = false;
+  /** Sold: nobody gets in any more. */
+  locked = false;
   /** Seconds until it explodes, then until the wreck stops burning. */
   fuse = 0;
   /** Goes up when the car is made new again, so whoever draws it can straighten the bodywork. */

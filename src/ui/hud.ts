@@ -1,5 +1,5 @@
 const HELP = {
-  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click', 'punch or shoot'], ['Right click or X', 'aim'], ['Tab', 'guns'], ['R', 'reload'], ['M', 'sound'],
+  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click', 'punch or shoot'], ['Right click or X', 'aim'], ['Tab', 'guns'], ['R', 'reload'], ['M', 'sound'], ['O', 'options'],
     ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
@@ -28,6 +28,8 @@ export function addHud(root: HTMLElement) {
   wanted.hidden = true;
   const objective = add('objective');
   objective.hidden = true;
+  const outcome = add('outcome');
+  outcome.setAttribute('role', 'status');
   const dialogue = add('dialogue');
   dialogue.hidden = true;
   warning.setAttribute('role', 'alert');
@@ -105,20 +107,25 @@ export function addHud(root: HTMLElement) {
       if (objective.textContent !== text) objective.textContent = text;
       if (objective.hidden !== !text) objective.hidden = !text;
     },
-    /** A text box with lines and numbered choices; null hides it. */
-    setDialogue(box: { lines: string[]; choices: string[] } | null): void {
-      if (!box) {
-        if (!dialogue.hidden) dialogue.hidden = true;
-        return;
-      }
-      dialogue.hidden = false;
-      dialogue.replaceChildren(
-        ...box.lines.map((line) => Object.assign(document.createElement('p'), { textContent: line })),
-        ...box.choices.map((choice, i) => Object.assign(document.createElement('button'), {
-          textContent: box.choices.length > 1 ? `${i + 1}  ${choice}` : choice,
-          className: 'choice',
-        })),
-      );
+    /** Who speaks, what they say and the answers to pick from; null hides it. pick gets the number of an answer. */
+    setDialogue(box: { who: string; line: string; choices: string[] } | null, pick: (index: number) => void = () => {}): void {
+      dialogue.hidden = !box;
+      if (!box) return;
+      const el = (tag: string, text: string, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
+      const answers = box.choices.map((choice, i) => {
+        const b = el('button', '', 'choice');
+        b.append(el('kbd', String(i + 1)), ` ${choice}`);
+        b.addEventListener('click', () => pick(i));
+        return b;
+      });
+      dialogue.replaceChildren(el('b', box.who, 'who'), el('p', box.line), ...(answers.length ? answers : [el('small', 'E  Continue')]));
+    },
+    /** What came of a job, large, for a moment. */
+    setResult(result: { ok: boolean; title: string; text: string } | null): void {
+      outcome.classList.toggle('on', result !== null);
+      if (!result) return;
+      outcome.classList.toggle('bad', !result.ok);
+      outcome.replaceChildren(Object.assign(document.createElement('b'), { textContent: result.title }), Object.assign(document.createElement('span'), { textContent: result.text }));
     },
     /** 0 to 5 stars; nothing is shown at 0. They blink while the police have lost the player. */
     setWanted(stars: number, searching: boolean): void {

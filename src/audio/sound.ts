@@ -1,4 +1,5 @@
 import { MathUtils, Vector3, type Camera } from 'three';
+import { settings } from '../core/settings';
 import { Random } from '../world/random';
 import { WEIGHTS, TEMPO, clubLoop, crashNoise, explosionNoise, rotorNoise, type Stereo, type Weight } from './noises';
 
@@ -36,7 +37,7 @@ export class Sound {
     limit.ratio.value = 14;
     limit.attack.value = 0.001;
     limit.release.value = 0.16;
-    master.gain.value = 0.55;
+    master.gain.value = 0.55 * settings.volume;
     master.connect(limit).connect(ctx.destination);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
@@ -144,8 +145,13 @@ export class Sound {
 
   toggle(): boolean {
     this.muted = !this.muted;
-    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.04);
+    this.level();
     return this.muted;
+  }
+
+  /** Takes over the volume from the options. */
+  level(): void {
+    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55 * settings.volume, this.ctx.currentTime, 0.04);
   }
 
   /** Browsers only let a page make noise once the player has pressed something. */

@@ -1,9 +1,10 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
-import { MEET } from './mission/mission';
+import { MEET, VINCENT } from './mission/story';
+import { towards } from './world/ways';
 import { Crowd } from './people/crowd';
-import { DANA } from './people/looks';
+import { DANA, GANG } from './people/looks';
 import { People } from './people/people';
 import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
@@ -76,6 +77,10 @@ export class Simulation {
   onTarget = false;
   /** Waits on the sidewalk with an errand. */
   readonly dana: Person;
+  /** Vincent and his two men, when they are in the story. */
+  readonly gang: Person[];
+  gangAttacks = false;
+  private gangAim = [0, 0, 0];
   readonly shops: Shop[];
   /** Money taken at gunpoint this tick. */
   loot = 0;
@@ -114,8 +119,10 @@ export class Simulation {
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
     this.people = new People(world, this.traffic);
     this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
+    this.gang = [0, 1, 2].map(() => new Person(world));
     this.dana = new Person(world);
     this.dana.appear(DANA, HOME);
+    this.dana.wary = 0.2; // she has heard shots before
     this.dana.body.heading = 0;
     this.rooms = plan.shops;
     this.shops = plan.shops.map((shop, i) => {
@@ -124,9 +131,9 @@ export class Simulation {
       const guests = shop.guests.map(() => new Person(world));
       return { plan: shop, clerk, guests, emptied: 0 };
     });
-    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana];
+    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, ...this.gang];
     this.cars = [this.car, ...this.traffic.cars];
-    this.police = new Police(world, this.traffic, new Random(911));
+    this.police = new Police(world, this.traffic, new Random(911), plan.shops);
   }
 
   /** The car whose door the player can reach, or null. */
@@ -136,7 +143,7 @@ export class Simulation {
     let nearest = DOOR_REACH;
     let found: Car | TrafficCar | null = null;
     const consider = (c: Car | TrafficCar, road: number, upright: boolean) => {
-      if (c.ride.burnt || c.ride.burning || !upright || c.velocity.length() > GRAB_SPEED || Math.abs(player.feet.y - road) > 1.6) return;
+      if (c.ride.locked || c.ride.burnt || c.ride.burning || !upright || c.velocity.length() > GRAB_SPEED || Math.abs(player.feet.y - road) > 1.6) return;
       const d = distanceTo(c.position, c.forward, c.halfWidth, c.halfLength, player.feet);
       if (d >= nearest) return;
       nearest = d;
@@ -275,6 +282,7 @@ export class Simulation {
     this.crowd.tick(street);
     this.keepShops(street);
     this.keepDana(street);
+    this.keepGang(street);
     this.throwPunches();
     this.runDown();
     this.enforce();
@@ -453,6 +461,51 @@ export class Simulation {
     return dana.active && dana.body.posture === 'up' && (dana.state === 'walk' || dana.state === 'look') && dana.body.feet.distanceTo(HOME) < 1.2;
   }
 
+  castGang(on: boolean): void {
+    this.gangAttacks = false;
+    this.gang.forEach((g, i) => {
+      if (!on) return void (g.active && g.vanish());
+      const [x, z] = [[0, 0], [-0.9, -1.5], [-0.7, 1.5]][i]!;
+      g.appear(GANG + i, new Vector3(VINCENT.x + x!, 0.2, VINCENT.z + z!));
+      g.brave = true;
+      g.body.heading = -Math.PI / 2;
+      this.gangAim[i] = -0.3 * i;
+    });
+  }
+
+  /** They stand around their table. Once it starts, they draw and shoot at whoever came for them. */
+  private keepGang(street: Street): void {
+    const { player } = this;
+    this.gang.forEach((g, i) => {
+      if (!g.active) return;
+      const { body } = g;
+      const { feet } = body;
+      const far = feet.distanceTo(player.feet);
+      const fights = this.gangAttacks && body.posture === 'up' && player.health > 0;
+      const sees = fights && !this.driving && far < 34 && clearLine(this.world, feet, player.feet);
+      body.armed = this.gangAttacks;
+      body.gun = i === 0 ? 'pistol' : 'smg';
+      body.aiming = MathUtils.clamp(body.aiming + (sees && body.flinch > 0.4 ? 4 : -4) * TICK, 0, 1);
+      g.live(street, ({ command }) => {
+        if (!fights) {
+          if (far < 6) body.turnTo(Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z));
+          return;
+        }
+        body.turnTo(Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z));
+        if (sees && far < 11) return;
+        const to = towards(this.rooms, feet, player.feet, this.push);
+        const [x, z] = [to.x - feet.x, to.z - feet.z];
+        const length = Math.hypot(x, z) || 1;
+        [command.x, command.z] = [x / length, z / length];
+        command.run = !sees;
+      });
+      this.gangAim[i] = sees && body.aiming === 1 ? this.gangAim[i]! + TICK : Math.min(0, this.gangAim[i]!);
+      this.gangFires[i] = this.gangAim[i]! > (i === 0 ? 0.8 : 0.42);
+      if (this.gangFires[i]) this.gangAim[i] = -this.luck.range(0, 0.35);
+    });
+  }
+  private gangFires = [false, false, false];
+
   private keepDana(street: Street): void {
     const { dana, player } = this;
     const at = this.driving ? this.car.position : player.feet;
@@ -460,12 +513,14 @@ export class Simulation {
     const { feet } = dana.body;
     const far = Math.hypot(feet.x - HOME.x, feet.z - HOME.z);
     // She is always back by the next time.
-    if (away > 60 && (!dana.active || far > 0.8 || dana.body.posture === 'out')) dana.appear(DANA, HOME);
+    if (away > 30 && (!dana.active || far > 0.8 || dana.body.posture === 'out')) dana.appear(DANA, HOME);
     if (!dana.active) return;
     dana.live(street, ({ body, command }) => {
       if (far > 0.35) {
-        command.x = (HOME.x - feet.x) / Math.max(far, 1);
-        command.z = (HOME.z - feet.z) / Math.max(far, 1);
+        const to = towards(this.rooms, feet, HOME, this.push);
+        const length = Math.max(1, Math.hypot(to.x - feet.x, to.z - feet.z));
+        command.x = ((to.x - feet.x) / length) * 0.8;
+        command.z = ((to.z - feet.z) / length) * 0.8;
       } else body.turnTo(away < 9 && !this.driving ? Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z) : 0);
     });
   }
@@ -567,8 +622,12 @@ export class Simulation {
     return true;
   }
 
+  /** The player is in a conversation: nobody starts or goes on with a fight. */
+  talking = false;
+
   private throwPunches(): void {
     const { player } = this;
+    if (this.talking) for (const p of this.everyone) if (p.foe === player) p.calm();
     this.punches.length = 0;
     this.sinceAssault += TICK;
     const bodies = this.everyone.filter((p) => p.active).map((p) => p.body);
@@ -692,6 +751,12 @@ export class Simulation {
     if (police.stars > 0 && ++this.sinceLook % 20 === 0) this.recognised(police.stars);
     police.tick({ world, player, car, driving });
     for (const h of police.helicopters) if (h.crashed) this.blow(h.position.clone().setY(h.position.y - 0.8), h.ride, null, true);
+    this.gang.forEach((g, i) => {
+      if (!this.gangFires[i]) return;
+      this.gangFires[i] = false;
+      const { feet, heading } = g.body;
+      police.bullet(new Vector3(feet.x + Math.sin(heading) * 0.75, feet.y + 1.42, feet.z + Math.cos(heading) * 0.75), 0.05, 0.055, { world, player, car, driving });
+    });
     this.shots.push(...police.shots);
     if (police.shots.length) this.alarm('gunshot', police.shots[0]!.from.clone());
     const out = player.posture === 'out' && !this.driving;

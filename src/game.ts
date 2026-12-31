@@ -4,10 +4,15 @@ import { OctahedronGeometry, MathUtils, PointLight,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { CrashFeel } from './core/crashFeel';
-import { ChaseCamera, FlyCamera, FollowCamera } from './core/cameras';
+import { ChaseCamera, FlyCamera, FollowCamera, TalkCamera } from './core/cameras';
 import { FpsCounter } from './core/fpsCounter';
 import { Input } from './core/input';
-import { DROP, MEET, Mission } from './mission/mission';
+import { DROP, Mission } from './mission/mission';
+import { Stage } from './mission/stage';
+import { GARAGE } from './mission/story';
+import { clearSave, readSave, writeSave } from './core/save';
+import { loadSettings } from './core/settings';
+import { Options } from './ui/options';
 import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
@@ -26,7 +31,7 @@ import { ShopMenu } from './ui/shopMenu';
 import { Wardrobe } from './player/wardrobe';
 import { ClubLights } from './world/clubLights';
 import { GUNS, SPECS } from './weapons/arsenal';
-import { PLAYER_LOOK, SPECIAL, officerLook, strangerLook } from './people/looks';
+import { GANG, PLAYER_LOOK, SPECIAL, officerLook, strangerLook } from './people/looks';
 import type { Command, Player, Trigger } from './player/player';
 import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
@@ -49,7 +54,6 @@ const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
 const STOPPED = 3; // metres per second
-const REWARD = 2500; // dollars for the errand
 const SUN = 0.38; // where the sun stands, as an angle from east toward south
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
 
@@ -61,6 +65,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.72;
 
+  loadSettings();
   const [look] = await Promise.all([loadLook(renderer, SUN), loadBodies(renderer)]);
   const scene = new Scene();
   scene.background = look.sky;
@@ -108,7 +113,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group, ...copters.map((c) => c.group));
 
   // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
-  const mission = new Mission();
+  const mission = new Mission(new Stage(sim));
   const marker = (at: { x: number; z: number }, color: number): Mesh => {
     const ring = new Mesh(
       new CylinderGeometry(1.4, 1.4, 4, 16, 1, true),
@@ -121,7 +126,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const meetRing = new Mesh(new OctahedronGeometry(0.13).scale(1, 1.5, 1), new MeshBasicMaterial({ color: 0xf4c430 }));
   const dropRing = marker(DROP, 0x4fc3f7);
   scene.add(meetRing, dropRing);
-  let shownPhase = '';
+  let shownResult: typeof mission.result = null;
+  let shownLine = '';
   let pain = 0;
   let wasWell = 1;
 
@@ -130,10 +136,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const input = new Input(renderer.domElement);
   const follow = new FollowCamera(camera, world, FACING_WEST);
   const chase = new ChaseCamera(camera, world);
+  const talkCamera = new TalkCamera(camera, world);
   const fly = new FlyCamera(camera);
   const counter = new FpsCounter(root, renderer);
   const hud = addHud(root);
   const radar = new Radar(root);
+  const options = new Options(root, () => sound.level(), () => {
+    forgetting = true;
+    clearSave();
+    location.reload();
+  });
   const wheel = new GunWheel(root, arsenal, pictures);
   const shop = new ShopMenu(root, () => arsenal.cash);
   const wardrobe = new Wardrobe();
@@ -222,6 +234,25 @@ export async function startGame(root: HTMLElement): Promise<void> {
     return hit ? at.y + lift - hit.timeOfImpact : at.y;
   };
 
+  /** The text box follows the talk, and whoever speaks moves their mouth for as long as the line takes. */
+  const showTalk = () => {
+    const talk = mission.talk;
+    const id = talk ? talk.at : '';
+    if (id === shownLine) return;
+    shownLine = id;
+    hud.setDialogue(talk && { who: talk.who, line: talk.line, choices: talk.choices.map((c) => c.text) }, (i) => mission.pick(i));
+    if (!talk) return void input.capture();
+    const who = { Dana: sim.dana, Clerk: sim.shops.find((q) => q.plan.kind === 'market')!.clerk, Vincent: sim.gang[0]! }[talk.who];
+    (who ? who.body : player).speaking = 0.5 + talk.line.length * 0.05;
+  };
+
+  const save = () => writeSave({
+    cash: arsenal.cash, guns: arsenal.pack(), armor: player.armor, ...wardrobe.pack(), guilt: sim.reputation.guilt, kills: sim.reputation.kills, memory: mission.phase === 'idle' ? mission.memory : mission.settled,
+  });
+  let sinceSave = 0;
+  let savedAt = 0;
+  let forgetting = false;
+
   /** Changes of seat can come from the player or from an explosion, so views follow what the simulation says. */
   let wasDriving = false;
   const followSeat = () => {
@@ -243,10 +274,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const readControls = () => {
     const { right, forward } = input;
-    const active = !flying && !shop.open;
+    const active = !flying && !shop.open && !mission.talk && !options.open;
     pedals.throttle = active ? forward : 0;
     pedals.steer = active ? -right : 0;
-    pedals.handbrake = active && input.down('Space');
+    pedals.handbrake = active ? input.down('Space') : mission.talk !== null;
 
     const scale = active && !sim.driving ? 1 / Math.max(1, Math.hypot(right, forward)) : 0;
     const sin = Math.sin(follow.yaw);
@@ -301,8 +332,13 @@ export async function startGame(root: HTMLElement): Promise<void> {
         sound.click();
       }
     }
-    if (!flying && !shop.open && input.takePress('KeyE')) {
-      if (counter) {
+    if (input.takePress('KeyO')) {
+      options.toggle();
+      if (options.open) document.exitPointerLock();
+    }
+    if (!flying && !shop.open && !mission.talk && !options.open && input.takePress('KeyE')) {
+      if (mission.speak()) sound.click();
+      else if (counter) {
         if (sim.police.stars > 0) hud.flash('“Not with the police after you.”');
         else {
           shop.show(counterOf(counter.plan.kind, customer));
@@ -310,28 +346,27 @@ export async function startGame(root: HTMLElement): Promise<void> {
           served = counter.clerk.body;
           document.exitPointerLock();
         }
-      } else if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
-      else if (sim.driving) getOut();
+      } else if (sim.driving) getOut();
       else sim.enter(pedals);
     }
-    if (mission.phase === 'talk') {
-      if (input.takePress('Digit1')) mission.pick(0);
-      else if (input.takePress('Digit2')) mission.pick(1);
+    if (mission.talk && !options.open) {
+      const { choices } = mission.talk;
+      const picked = (['Digit1', 'Digit2', 'Digit3', 'Digit4'] as const).findIndex((k) => input.takePress(k));
+      if (choices.length === 0 && (input.takePress('KeyE') || input.takePress('Enter') || input.takePress('Space') || input.takeClick())) mission.pick();
+      else if (picked >= 0 && picked < choices.length) mission.pick(picked);
     }
-    if ((mission.phase === 'won' || mission.phase === 'failed') && input.takePress('Enter')) mission.again();
-    if (mission.phase !== shownPhase) {
-      shownPhase = mission.phase;
-      if (mission.phase === 'won') {
-        arsenal.cash += REWARD;
-        sound.till();
-      }
-      hud.setDialogue(mission.dialogue);
-      if (mission.phase === 'talk') sim.dana.body.speaking = 6;
+    showTalk();
+    if (mission.result !== shownResult) {
+      shownResult = mission.result;
+      hud.setResult(shownResult);
+      if (shownResult) shownResult.ok ? sound.till() : sound.toll();
     }
-    meetRing.visible = mission.phase === 'meet' && sim.danaReady;
+    meetRing.visible = mission.phase === 'idle' && sim.danaReady;
     meetRing.position.copy(sim.dana.body.feet).y += 2.15 + Math.sin(performance.now() / 420) * 0.05;
     meetRing.rotation.y += dt * 1.6;
-    dropRing.visible = mission.phase === 'drive';
+    const goal = mission.mark;
+    dropRing.visible = goal === DROP || goal === GARAGE;
+    if (goal && dropRing.visible) dropRing.position.set(goal.x, 2, goal.z);
     hud.setObjective(mission.objective);
     if (!flying && !sim.driving && input.takePress('KeyR') && arsenal.reload()) sound.click(3);
     if (!flying && sim.driving && input.takePress('KeyR')) {
@@ -347,11 +382,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const { driving } = sim;
     const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
     const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
-    const talk = mission.phase === 'meet' && mission.wait && !driving ? 'E  Talk to Dana' : '';
-    hud.setPrompt(flying || shop.open ? '' : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || door || (stuck ? 'R  Flip the car back' : ''));
+    const talk = mission.offer && !driving ? `E  Talk to ${{ dana: 'Dana', clerk: 'the clerk', vincent: 'Vincent' }[mission.offer]}` : '';
+    hud.setPrompt(flying || shop.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || door || (stuck ? 'R  Flip the car back' : ''));
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     follow.steady = follow.close > 0.5 ? 0.55 : 1;
-    if (!flying && !driving && !wheel.open && !shop.open) follow.turn(input);
+    if (!flying && !driving && !wheel.open && !shop.open && !mission.talk) follow.turn(input);
     readControls();
 
     // Physics always advances in equal ticks, whatever the frame rate.
@@ -361,6 +396,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     renderer.domElement.classList.toggle('dying', dead);
     unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : dead && dying < 2.4 ? 0.28 : 1); // the world waits while one chooses
     while (unspent >= TICK) {
+      sim.talking = mission.talk !== null;
       sim.tick(command, pedals, trigger);
       trigger.fresh = false;
       if (sim.clicked) sound.click();
@@ -368,10 +404,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         sound.till();
         hud.flash(`You took $${sim.loot}`);
       }
-      mission.tick({
-        playerX: player.feet.x, playerZ: player.feet.z, inCar: sim.driving, carX: car.position.x, carZ: car.position.z,
-        carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars, contact: sim.danaReady,
-      });
+      mission.tick();
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const { at, size, drag } of sim.spills) {
         ground.copy(at).setY(groundBelow(at, 0.6));
@@ -517,10 +550,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
       const own = Math.hypot(player.feet.x - camera.position.x, player.feet.z - camera.position.z);
       if (near < 0.8 || (follow.close > 0.3 && near < own - 0.2)) f.visible = false;
     }
+    sinceSave += dt;
+    if (sinceSave > 8 || mission.changes !== savedAt) {
+      sinceSave = 0;
+      savedAt = mission.changes;
+      save();
+    }
     hud.setSpeed(sim.driving ? car.speed : null);
     hud.setPocket(arsenal.cash, player.armed ? arsenal.rounds : null, arsenal.reloading > 0);
     const spread = arsenal.held ? (SPECS[arsenal.held].stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12) : 0;
-    hud.setCrosshair(player.armed && !flying && !shop.open && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
+    hud.setCrosshair(player.armed && !flying && !shop.open && !mission.talk && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
     hud.setHealth(car.health, player.health, player.armor);
     hud.setWasted(dead, sim.reputation.name, sim.reputation.kills, player.posture === 'out' && player.outFor > 3.7);
     hud.setStanding(sim.reputation.name, sim.reputation.level === IRREDEEMABLE);
@@ -542,7 +581,19 @@ export async function startGame(root: HTMLElement): Promise<void> {
       chase.follow(car, carAt, input, dt);
       figure.root.visible = false;
       fov = chase.fov;
+    } else if (mission.talk) {
+      const partner = { Dana: sim.dana, Clerk: sim.shops.find((q) => q.plan.kind === 'market')!.clerk, Vincent: sim.gang[0]! }[mission.talk.who];
+      const other = partner ?? sim.dana;
+      drawn.lerpVectors(player.previous, player.feet, blend);
+      talkCamera.frame(partner ? other.body.feet : drawn, partner ? drawn : other.body.feet, partner === sim.dana ? 1.64 : 1.7, dt);
+      if (partner) {
+        player.turnTo(Math.atan2(other.body.feet.x - player.feet.x, other.body.feet.z - player.feet.z));
+        other.body.turnTo(Math.atan2(player.feet.x - other.body.feet.x, player.feet.z - other.body.feet.z));
+      }
+      figure.root.visible = !partner;
+      fov = 36;
     } else {
+      talkCamera.end();
       // Pressed against a wall the camera ends up inside the head, so hide the body.
       figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt, trigger.aim) > 0.7;
       fov -= 16 * follow.close;
@@ -565,7 +616,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: { guns: '#6ddc7f', clothes: '#59c7ff', market: '#ffe27a', club: '#ff4fd8' }[plan.kind] })), ...(mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [])];
+    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: { guns: '#6ddc7f', clothes: '#59c7ff', market: '#ffe27a', club: '#ff4fd8' }[plan.kind] })), ...(goal ? [{ ...goal, color: '#f4c430' }] : []),
+      ...(mission.atClerk ? [{ ...sim.shops.find((q) => q.plan.kind === 'market')!.plan.door, color: '#f4c430' }] : []),
+      ...(mission.wants ? traffic.cars.filter((c) => c.ride.kind === mission.wants && c.state !== 'off' && !c.ride.burnt && !c.ride.locked).map((c) => ({ x: c.position.x, z: c.position.z, color: '#ffffff' })) : []),
+      ...(mission.objective.includes('Vincent and') ? sim.gang.filter((g) => g.active && g.body.health > 0).map((g) => ({ x: g.body.feet.x, z: g.body.feet.z, color: '#ff3b30' })) : [])];
     camera.getWorldDirection(middle);
     radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.police, marks, dt);
     bodies.length = 0;
@@ -577,12 +631,24 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, Sound } });
 
+  const kept = readSave();
+  if (kept) {
+    arsenal.unpack(kept.cash, kept.guns ?? {});
+    player.armor = Math.min(1, Math.max(0, kept.armor || 0));
+    wardrobe.unpack(kept.owned ?? [], kept.worn ?? []);
+    if (kept.worn?.length) customer.dressed();
+    sim.unknown = 0;
+    [sim.reputation.guilt, sim.reputation.kills] = [Number(kept.guilt) || 0, Number(kept.kills) || 0];
+    mission.restore(kept.memory);
+  }
+  window.addEventListener('pagehide', () => { if (!forgetting) save(); });
+
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
   update(0);
   // Everyone who may turn up is made and shown once, just in front of the camera. Done during play, each first
   // appearance would cost a stutter.
   const warm: Figure[] = [];
-  const guestFace = new Map<object, number>(sim.shops.flatMap(({ plan, guests }) => guests.map((g, i) => [g, plan.guests[i]!.face] as const)));
+  const guestFace = new Map<object, number>(sim.shops.flatMap(({ plan, guests }) => guests.map((g, i) => [g, plan.guests[i]!.face] as const)).concat(sim.gang.map((g, i) => [g, GANG + i] as const)));
   camera.getWorldDirection(middle);
   for (const { who, looks, lookOf } of others) {
     const faces = lookOf === officerLook ? [0, SPECIAL].map((n) => n + sim.police.officers.findIndex((o) => o === who)) : [guestFace.get(who) ?? (who.active ? who.face : warm.length)];

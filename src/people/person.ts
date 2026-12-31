@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
 import { Player, type Command, type Stance } from '../player/player';
+import { towards, within, type Room } from '../world/ways';
 import { SOLID, THIN, PLAYER, TRAFFIC, VEHICLE } from '../world/solids';
 
 /**
@@ -33,7 +34,7 @@ export interface Street {
   cars: readonly Hazard[];
   player: Player;
   /** Rooms with one way out. */
-  rooms: readonly { inside: { back: number; front: number; half: number }; door: { x: number; z: number } }[];
+  rooms: readonly Room[];
   /** False while the player sits in a car. */
   onFoot: boolean;
 }
@@ -59,6 +60,10 @@ export class Person {
   time = 0;
   /** Seconds since they appeared. */
   age = 0;
+  /** How close trouble has to come before they mind, compared with anyone else. */
+  wary = 1;
+  /** Doesn't run from anything. */
+  brave = false;
   /** Has handed over what they had. */
   robbed = false;
   /** What they do when nothing is going on, if not standing or walking. */
@@ -77,6 +82,7 @@ export class Person {
   private dodge = 0;
   private ticks = 0;
   private way = new Vector3();
+  private spot = new Vector3();
 
   constructor(world: RAPIER.World) {
     this.body = new Player(world, FAR_AWAY);
@@ -118,6 +124,7 @@ export class Person {
   }
 
   flee(from: Vector3, seconds: number): void {
+    if (this.brave) return;
     if (this.state === 'fall') {
       this.after = 'flee';
       this.fear.copy(from);
@@ -141,10 +148,15 @@ export class Person {
 
   /** Someone points a gun at them from close by. */
   threatened(by: Player): void {
-    if (this.body.posture !== 'up' || this.state === 'fight') return;
+    if (this.brave || this.body.posture !== 'up' || this.state === 'fight') return;
     this.fear.copy(by.feet);
     if (this.state !== 'yield') this.body.speaking = 2.5;
     this.become('yield', 0.5);
+  }
+
+  /** Lets it go. */
+  calm(): void {
+    if (this.state === 'fight') this.become('walk', 0);
   }
 
   /** Goes after someone who started trouble. */
@@ -154,11 +166,11 @@ export class Person {
 
   /** Something loud or violent happened. */
   notice({ kind, at }: Alarm): void {
-    if (!this.active || this.state === 'fall' || this.state === 'fight') return;
+    if (!this.active || this.brave || this.state === 'fall' || this.state === 'fight') return;
     const far = at.distanceTo(this.body.feet);
     const { scares, draws } = ALARMS[kind];
-    if (far < scares) this.flee(at, 7 + this.nerve * 4);
-    else if (far < draws && this.state !== 'flee') {
+    if (far < scares * this.wary) this.flee(at, 7 + this.nerve * 4);
+    else if (far < draws * this.wary && this.state !== 'flee') {
       // The timid don't stay to watch a fight.
       if (kind === 'brawl' && this.nerve < 0.35) this.flee(at, 4);
       else this.stare(at, 2.5 + this.nerve * 3);
@@ -167,7 +179,7 @@ export class Person {
 
   /** Knows a wanted face from the news. True if they show the police where it is. */
   recognise(at: Vector3, stars: number): boolean {
-    if (!this.active || this.body.posture !== 'up' || this.state === 'fight' || this.state === 'fall') return false;
+    if (!this.active || this.brave || this.body.posture !== 'up' || this.state === 'fight' || this.state === 'fall') return false;
     if (this.state === 'walk') {
       if (stars >= 3 || this.nerve < 0.3) this.flee(at, 5);
       else this.stare(at, 2.6);
@@ -257,7 +269,7 @@ export class Person {
     if (this.state === 'fall') {
       const foe = this.foe;
       if (this.after === 'fight' && foe) this.fight(foe);
-      else this.become('flee', 8);
+      else this.become(this.brave ? 'walk' : 'flee', 8);
     }
     body.yielding += ((this.state === 'yield' ? 1 : 0) - body.yielding) * 0.14;
     command.x = command.z = 0;
@@ -316,11 +328,11 @@ export class Person {
     const { command, body: { feet } } = this;
     if (this.ticks % THINK_EVERY === 0 || this.time < TICK * 1.5) {
       // Indoors only the door helps, wherever the trouble is.
-      const room = street.rooms.find(({ inside, door }) => Math.abs(feet.x - door.x) < inside.half && feet.z > inside.back && feet.z < inside.front + 0.4);
+      const room = street.rooms.find((r) => within(r, feet));
       if (room) {
         this.left = Math.max(this.left, 3);
-        const lined = feet.z > room.inside.front - 2.2 && Math.abs(feet.x - room.door.x) < 0.45;
-        clearest(street.world, feet, room.door.x - feet.x, (lined ? room.inside.front + 3 : room.inside.front - 1.3) - feet.z, this.way);
+        const out = towards(street.rooms, feet, this.spot.set(room.door.x, feet.y, room.inside.front + 6), this.spot);
+        clearest(street.world, feet, out.x - feet.x, out.z - feet.z, this.way);
       } else clearest(street.world, feet, feet.x - this.fear.x, feet.z - this.fear.z, this.way);
     }
     command.x = this.way.x;

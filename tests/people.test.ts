@@ -152,8 +152,17 @@ describe('Dana', () => {
     sim.alarm('gunshot', player.feet);
     run(3);
     expect(sim.danaReady).toBe(false);
+    expect(dana.state).toBe('flee');
     player.placeAt(home.clone().add(new Vector3(75, 0, 1)));
     run(1);
     expect(sim.danaReady).toBe(true);
   }, 20000);
+
+  it('stays for shots from the club next door', async () => {
+    const { sim, run } = await trafficScene({ size: 0 });
+    run(0.5);
+    sim.alarm('gunshot', new Vector3(-31, 0.2, 19));
+    run(2);
+    expect(sim.danaReady).toBe(true);
+  });
 });

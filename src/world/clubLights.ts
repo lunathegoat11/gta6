@@ -1,4 +1,5 @@
 import { AdditiveBlending, Color, ConeGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { settings } from '../core/settings';
 import type { ShopPlan } from './block';
 
 const BEAMS = 8;
@@ -11,7 +12,6 @@ export class ClubLights {
   private beams: { mesh: Mesh<ConeGeometry, ShaderMaterial>; phase: number }[] = [];
   private ball: Mesh;
   private down = new Vector3();
-  private calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   /** Color of the room right now, for the lamp that lights people. */
   readonly color = new Color();
 
@@ -63,10 +63,10 @@ export class ClubLights {
   update(beat: number, visible: boolean, dt: number): void {
     this.group.visible = visible;
     if (!visible) return;
-    this.floor.uniforms['uBeat']!.value = this.calm.matches ? beat * 0.25 : beat;
+    this.floor.uniforms['uBeat']!.value = settings.gentle ? beat * 0.25 : beat;
     this.ball.rotation.y += dt * 0.7;
     const bar = Math.floor(beat / 4);
-    const hit = this.calm.matches ? 0.7 : 0.45 + 0.55 * Math.exp(-(beat % 1) * 3);
+    const hit = settings.gentle ? 0.7 : 0.45 + 0.55 * Math.exp(-(beat % 1) * 3);
     this.beams.forEach(({ mesh, phase }, i) => {
       const swing = beat * 0.39 + phase;
       this.down.set(Math.sin(swing) * 0.75, 1, Math.cos(swing * 0.8 + i) * 0.6).normalize();

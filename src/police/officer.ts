@@ -6,6 +6,7 @@ import { clearest } from '../people/person';
 import { Player, type Command } from '../player/player';
 import type { TrafficCar } from '../traffic/trafficCar';
 import { SOLID } from '../world/solids';
+import { towards, type Room } from '../world/ways';
 import { route } from './streets';
 
 const THINK_EVERY = 7;
@@ -48,9 +49,17 @@ export class Officer {
   private ticks: number;
   private way = new Vector3();
   private spot = new Vector3();
+  private step = new Vector3();
+  /** Walking around something in the way: seconds left, which side, and how often it has happened in a row. */
+  private around = 0;
+  private side = 1;
+  private tries = 0;
+  /** Where they were when they last got anywhere, and how long ago. */
+  private mark = new Vector3();
+  private idle = 0;
   private lost = 0;
 
-  constructor(private world: RAPIER.World, private number: number) {
+  constructor(private world: RAPIER.World, private number: number, private rooms: readonly Room[] = []) {
     this.body = new Player(world, FAR_AWAY);
     this.body.hide();
     this.ticks = number * 3;
@@ -134,9 +143,27 @@ export class Officer {
   }
 
   /** Walks or runs toward a goal: straight if nothing is in the way, else along the streets. */
-  private go(goal: Vector3, run: boolean): void {
+  private go(target: Vector3, run: boolean): void {
     const { body: { feet }, command, world } = this;
-    if (this.ticks % THINK_EVERY === 0 || this.way.lengthSq() === 0) {
+    const goal = towards(this.rooms, feet, target, this.step);
+    this.idle += TICK;
+    if (feet.distanceTo(this.mark) > 0.7) {
+      this.mark.copy(feet);
+      this.idle = 0;
+      if (this.around <= 0) this.tries = Math.max(0, this.tries - 0.12);
+    }
+    // Held up, by a row of parked cars for example: along it, first one way, then the other, further each time.
+    if (this.idle > 0.9) {
+      this.idle = 0;
+      this.tries = Math.min(5, this.tries + 1);
+      this.side = -this.side;
+      this.around = 0.7 + this.tries * 0.75;
+    }
+    this.around -= TICK;
+    if (this.around > 0) {
+      const [x, z] = [goal.x - feet.x, goal.z - feet.z];
+      if (this.ticks % THINK_EVERY === 0) clearest(world, feet, z * this.side + x * 0.12, -x * this.side + z * 0.12, this.way);
+    } else if (this.ticks % THINK_EVERY === 0 || this.way.lengthSq() === 0) {
       this.spot.copy(goal);
       if (feet.distanceTo(goal) > 5 && !clearLine(world, feet, goal, 0.9)) {
         const way = route(feet, goal);
@@ -146,7 +173,7 @@ export class Officer {
       clearest(world, feet, this.spot.x - feet.x, this.spot.z - feet.z, this.way);
     }
     // Slow for the last steps, or they would run past.
-    const near = Math.min(1, feet.distanceTo(goal) / 0.9);
+    const near = Math.min(1, feet.distanceTo(target) / 0.9);
     command.x = this.way.x * near;
     command.z = this.way.z * near;
     command.run = run;

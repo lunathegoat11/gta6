@@ -2,6 +2,7 @@ import {
   AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, ShaderMaterial,
   Vector3, type Camera,
 } from 'three';
+import { settings } from '../core/settings';
 import type { TrafficCar } from '../traffic/trafficCar';
 
 /** Where the red and the blue lamp sit: across, up, along. */
@@ -21,7 +22,6 @@ export class LightBars {
   private pools: InstancedMesh;
   private lights = [new PointLight(RED, 0, 26, 1.5), new PointLight(BLUE, 0, 26, 1.5)];
   private time = 0;
-  private calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   private m = new Matrix4();
   private at = new Vector3();
   private turn = new Quaternion();
@@ -109,7 +109,7 @@ export class LightBars {
   /** Three short flashes on one side, then three on the other. */
   private strobe(side: number, car: number): number {
     // Those who ask their system for less motion get a slow change from side to side instead.
-    if (this.calm.matches) return 0.35 + 0.3 * Math.sin(this.time * 2.4 + side * Math.PI);
+    if (settings.gentle) return 0.35 + 0.3 * Math.sin(this.time * 2.4 + side * Math.PI);
     const t = (this.time * 1.55 + car * 0.37 + side * 0.5) % 1;
     if (t > 0.42) return 0;
     const beat = (t / 0.14) % 1;

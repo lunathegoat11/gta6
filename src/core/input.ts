@@ -2,7 +2,7 @@ import { Vector2 } from 'three';
 
 const KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'KeyT', 'Space', 'ShiftLeft', 'ShiftRight',
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Enter', 'KeyM', 'KeyX', 'Tab',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyO', 'Enter', 'KeyM', 'KeyX', 'Tab',
 ] as const;
 /** Asking about a key that isn't in the list above is a type error, not a key that never works. */
 type GameKey = (typeof KEYS)[number];

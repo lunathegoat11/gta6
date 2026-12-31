@@ -38,6 +38,16 @@ export class Wardrobe {
     return this.on.get(g.kind) === g;
   }
 
+  /** Names, for the saved game. */
+  pack(): { owned: string[]; worn: string[] } {
+    return { owned: [...this.owned].map((g) => g.name), worn: [...this.on.values()].map((g) => g.name) };
+  }
+
+  unpack(owned: string[], worn: string[]): void {
+    for (const g of GARMENTS) if (owned.includes(g.name)) this.owned.add(g);
+    for (const g of GARMENTS) if (this.owned.has(g) && worn.includes(g.name)) this.wear(g, 0);
+  }
+
   /** Puts something on, and buys it first if need be. Returns what it cost, or null if there isn't enough money. */
   wear(g: Garment, cash: number): number | null {
     const cost = this.has(g) ? 0 : g.price;

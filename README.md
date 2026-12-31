@@ -30,6 +30,8 @@ behind a counter, and they hand over their money.
 | M | sound on or off | sound on or off |
 | E | get in, steal a car from its driver, or buy at a counter | get out, or bail out if the car is moving |
 | R | reload | repair the car and put it back on its wheels |
+| 1 to 4, E | answer, go on in a conversation | |
+| O | options, and start the story over | options |
 | T | reset the street, wrecks and the car | reset the street and wrecks |
 | F | fly camera | fly camera |
 | H | show or hide help | show or hide help |

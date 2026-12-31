@@ -4,8 +4,9 @@ import type { Car } from '../vehicle/car';
 import { CAMERA_ONLY, SOLID, VEHICLE } from '../world/solids';
 import type { Input } from './input';
 import { groups } from './physics';
+import { settings } from './settings';
 
-const SENSITIVITY = 0.0022;
+const SPEED = 0.0022;
 const LENS = 0.25; // clearance kept from walls, larger than the near plane's corners
 
 const ball = new RAPIER.Ball(LENS);
@@ -57,8 +58,8 @@ export class FollowCamera {
   /** Call before moving the player, so movement uses this frame's view direction. */
   turn(input: Input): void {
     input.takeLook(this.delta);
-    this.yaw -= this.delta.x * SENSITIVITY * this.steady;
-    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SENSITIVITY * this.steady, -1.25, 0.6);
+    this.yaw -= this.delta.x * SPEED * settings.mouse * this.steady;
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse * this.steady, -1.25, 0.6);
     this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 2, 8);
   }
 
@@ -123,8 +124,8 @@ export class ChaseCamera {
   follow(car: Car, at: Vector3, input: Input, dt: number): void {
     input.takeLook(this.delta);
     this.idle = this.delta.lengthSq() > 0 ? 0 : this.idle + dt;
-    this.lookYaw -= this.delta.x * SENSITIVITY;
-    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SENSITIVITY, -1.2, 0.25);
+    this.lookYaw -= this.delta.x * SPEED * settings.mouse;
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse, -1.2, 0.25);
     this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 4.5, 12);
 
     // Follow partly where the car is going, partly where it points, so drifts show the car's side.
@@ -173,8 +174,8 @@ export class FlyCamera {
 
   update(input: Input, dt: number): void {
     input.takeLook(this.delta);
-    this.look.y -= this.delta.x * SENSITIVITY;
-    this.look.x = MathUtils.clamp(this.look.x - this.delta.y * SENSITIVITY, -1.56, 1.56);
+    this.look.y -= this.delta.x * SPEED * settings.mouse;
+    this.look.x = MathUtils.clamp(this.look.x - this.delta.y * SPEED * settings.mouse, -1.56, 1.56);
     this.camera.quaternion.setFromEuler(this.look);
     this.speed = MathUtils.clamp(this.speed * Math.exp(-input.takeScroll() * 0.001), 2, 60);
 
@@ -185,4 +186,46 @@ export class FlyCamera {
     const p = this.camera.position.addScaledVector(this.velocity, dt);
     p.set(MathUtils.clamp(p.x, -220, 220), MathUtils.clamp(p.y, 0.6, 160), MathUtils.clamp(p.z, -220, 220));
   }
+}
+
+/** Looks at whoever is speaking, over the shoulder of whoever listens. */
+export class TalkCamera {
+  private at = new Vector3();
+  private on = new Vector3();
+  private want = new Vector3();
+  private aim = new Vector3();
+  private fresh = true;
+
+  constructor(private camera: PerspectiveCamera, private world: RAPIER.World) {}
+
+  end(): void {
+    this.fresh = true;
+  }
+
+  /** Both at their feet. tall is the height of the speaker's eyes above theirs. */
+  frame(speaker: Vector3, listener: Vector3, tall: number, dt: number): void {
+    const { want, aim } = this;
+    aim.copy(listener).sub(speaker).setY(0);
+    if (aim.lengthSq() < 0.01) aim.set(0, 0, 1);
+    aim.normalize();
+    // A little to the side, so that it isn't a passport photo.
+    const [c, s] = [Math.cos(0.42), Math.sin(0.42)];
+    this.back.set(aim.x * c + aim.z * s, 0.03, aim.z * c - aim.x * s).normalize();
+    aim.copy(speaker);
+    aim.y += tall - 0.07;
+    const free = clearDistance(this.world, aim, this.back, 1.75);
+    want.copy(aim).addScaledVector(this.back, free);
+    if (this.fresh) {
+      this.at.copy(want);
+      this.on.copy(aim);
+      this.fresh = false;
+    }
+    const ease = 1 - Math.exp(-5 * dt);
+    this.at.lerp(want, ease);
+    this.on.lerp(aim, ease);
+    this.camera.position.copy(this.at);
+    // The face belongs in the upper half: the text box takes the lower one.
+    this.camera.lookAt(this.want.copy(this.on).setY(this.on.y - 0.3));
+  }
+  private back = new Vector3();
 }

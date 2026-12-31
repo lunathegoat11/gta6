@@ -44,6 +44,23 @@ export class Arsenal {
   private spare: Record<Gun, number> = { pistol: 0, smg: 0, shotgun: 0, rifle: 0 };
   private wait = 0;
 
+  /** For the saved game. */
+  pack(): Partial<Record<Gun, [number, number]>> {
+    return Object.fromEntries(this.owned.map((g) => [g, [this.loaded[g], this.spare[g]]]));
+  }
+
+  unpack(cash: number, guns: Partial<Record<Gun, [number, number]>>): void {
+    this.cash = Math.max(0, Math.round(cash));
+    this.owned.length = 0;
+    for (const g of GUNS) {
+      const had = guns[g];
+      if (!had) continue;
+      this.owned.push(g);
+      this.loaded[g] = Math.min(SPECS[g].magazine, Math.max(0, had[0] | 0));
+      this.spare[g] = Math.min(SPECS[g].most, Math.max(0, had[1] | 0));
+    }
+  }
+
   get rounds(): { loaded: number; spare: number } | null {
     return this.held ? { loaded: this.loaded[this.held], spare: this.spare[this.held] } : null;
   }

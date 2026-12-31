@@ -11,6 +11,7 @@ import type { Random } from '../world/random';
 import { fly, type Shot } from '../weapons/bullet';
 import { Helicopter } from './helicopter';
 import { Officer, clearLine } from './officer';
+import { curbFor, type Room } from '../world/ways';
 import { ROAD_COUNT, onRoad, route, spotOn } from './streets';
 import { Wanted, type Crime } from './wanted';
 
@@ -81,8 +82,8 @@ export class Police {
   private aim = new Vector3();
   private goal = new Vector3();
 
-  constructor(world: RAPIER.World, private traffic: Traffic, private rnd: Random) {
-    this.officers = Array.from({ length: OFFICERS }, (_, i) => new Officer(world, i));
+  constructor(world: RAPIER.World, private traffic: Traffic, private rnd: Random, rooms: readonly Room[] = []) {
+    this.officers = Array.from({ length: OFFICERS }, (_, i) => new Officer(world, i, rooms));
     this.patrols = traffic.patrols.map((car, i) => ({
       car, crew: 0, stuck: 0, backing: 0, shaken: 0, side: i % 2 ? 1 : -1, beat: new Vector3(), door: 0, lost: false, idle: 0,
     }));
@@ -257,7 +258,7 @@ export class Police {
         target.copy(p.beat);
         pace = 10;
       } else {
-        target.copy(wanted.last);
+        curbFor(wanted.last, from, target);
         p.beat.copy(wanted.last);
         const far = from.distanceTo(target);
         direct = far < 34 && clearLine(scene.world, from, target, 0.9);
@@ -425,7 +426,7 @@ export class Police {
   }
 
   /** One bullet. Whether it hits is up to where it flies, not to dice alone. */
-  private bullet(from: Vector3, spread: number, harm: number, { world, player, car, driving }: Scene): void {
+  bullet(from: Vector3, spread: number, harm: number, { world, player, car, driving }: Scene): void {
     const { rnd } = this;
     const chest = new Vector3(this.at.x, this.at.y + (driving ? 0.95 : 1.15), this.at.z);
     const moving = driving ? car.velocity.length() : player.actual.length();

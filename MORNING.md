@@ -8,7 +8,7 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 132 tests, one to three minutes
+npm test           # 139 tests, one to three minutes
 npm run build
 ```
 
@@ -33,7 +33,10 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 - Gun wheel on Tab, empty until you buy something. Aiming over the shoulder, reloading, recoil, head shots
 - You start with $800. The errand pays $2,500. Getting arrested or knocked out costs a tenth of your money, $500 at most.
   You keep your guns
-- One mission with a text box
+- Dana's story: five jobs with choices that are remembered, three endings, then deliveries. Script in
+  `src/mission/story.ts`, engine in `mission.ts`
+- The game saves money, guns, clothes and story in the browser. Options on O: shake, volume, mouse, no flashing lights,
+  start over
 - Blood that spreads, runs down walls, dries, and soaks through clothes
 - Clothes shop with real brands, corner store, and a nightclub with a DJ, a stage crew, a bar and a bouncer
 - Robbery: hold a gun on someone. Clerks have more, and an alarm button. Body armor at the gun shop
@@ -41,7 +44,6 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 ## Weak or missing
 
 - You can't shoot from a car, and guns have no reloading movement, only the sound and the wait
-- Asking Dana what is in the package does the same as agreeing
 - Nobody has a voice; mouths move without sound. Every other shop window shows the same shelves
 - The buildings beyond our block are pictures on boxes; it shows on corners you drive past
 - One block to walk around. The others are there but closed

@@ -18,7 +18,7 @@ const FORGIVES = 0.09; // points a second, for those who keep quiet
 
 /** Bad deeds add up, and are slowly forgotten. Except at the very end: from there nobody comes back. */
 export class Reputation {
-  private guilt = 0;
+  guilt = 0;
   private quiet = 0;
   kills = 0;
 
