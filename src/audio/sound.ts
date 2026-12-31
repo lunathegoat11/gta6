@@ -169,12 +169,14 @@ export class Sound {
     o.stop(at + length + 0.02);
   }
 
-  shot(at: Vector3, camera: Camera): void {
-    const { loud, side, far } = this.place(at, camera, 26);
+  /** deep is 1 for a pistol, more for heavier guns. */
+  shot(at: Vector3, camera: Camera, deep = 1): void {
+    const { loud: near, side, far } = this.place(at, camera, 26);
+    const loud = near * Math.min(1.25, 0.75 + deep * 0.25);
     const late = far / 340;
     this.burst(late, 0.05, 9000, 1800, 0.9 * loud, side); // the crack, the body, then the street answering
-    this.burst(late, 0.24, 2600, 240, 0.75 * loud, side);
-    this.thump(late, 170, 45, 0.13, 0.7 * loud);
+    this.burst(late, 0.2 + deep * 0.05, 2600 / deep, 240 / deep, 0.75 * loud, side);
+    this.thump(late, 170 / deep, 45, 0.1 + deep * 0.03, 0.7 * loud);
     this.burst(late + 0.09, 0.75, 900, 160, 0.16 * Math.sqrt(loud), -side * 0.5);
   }
 
@@ -187,6 +189,17 @@ export class Sound {
     this.thump(0, 120, 38, 0.16 + hard * 0.14, (0.3 + hard * 0.6) * loud);
     this.burst(0, 0.12 + hard * 0.3, 3800, 300, (0.18 + hard * 0.6) * loud, side);
     if (hard > 0.35) for (let i = 0; i < 6; i++) this.burst(0.04 + i * this.rnd.range(0.02, 0.07), 0.05, 7500, 5200, 0.16 * hard * loud, side, 'highpass'); // glass
+  }
+
+  /** An empty gun, or one being loaded. */
+  click(times = 1): void {
+    for (let i = 0; i < times; i++) this.burst(i * 0.16, 0.025, 5200 - i * 1400, 2400, 0.22, 0.1, 'bandpass');
+  }
+
+  /** Money changes hands. */
+  till(): void {
+    for (const [i, f] of [1568, 2093, 3136].entries()) this.thump(0.04 + i * 0.07, f, f * 0.995, 0.35, 0.09);
+    this.burst(0, 0.05, 6000, 3000, 0.12, 0.2, 'bandpass');
   }
 
   punch(at: Vector3, camera: Camera): void {

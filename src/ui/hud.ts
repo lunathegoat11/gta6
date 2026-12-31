@@ -1,5 +1,5 @@
 const HELP = {
-  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click or Q', 'punch'], ['M', 'sound'],
+  walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click', 'punch or shoot'], ['Right click or X', 'aim'], ['Tab', 'guns'], ['R', 'reload'], ['M', 'sound'],
     ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
@@ -30,6 +30,11 @@ export function addHud(root: HTMLElement) {
   const dialogue = add('dialogue');
   dialogue.hidden = true;
   warning.setAttribute('role', 'alert');
+  const cash = add('cash');
+  const ammo = add('ammo');
+  const cross = add('cross');
+  cross.innerHTML = '<i></i><i></i><i></i><i></i>';
+  cross.hidden = true;
   const pain = add('pain');
   let shownPain = 0;
   const busted = add('busted');
@@ -118,6 +123,23 @@ export function addHud(root: HTMLElement) {
     /** Fades to black while the player is unconscious. */
     setOut(out: boolean): void {
       blackout.classList.toggle('on', out);
+    },
+    /** Money, and what is in the gun: null when unarmed. */
+    setPocket(money: number, rounds: { loaded: number; spare: number } | null, reloading: boolean): void {
+      const text = `$${money.toLocaleString('en-US')}`;
+      if (cash.textContent !== text) {
+        if (cash.textContent) cash.animate([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], 260);
+        cash.textContent = text;
+      }
+      const left = rounds ? (reloading ? 'Reloading' : `${rounds.loaded} / ${rounds.spare}`) : '';
+      if (ammo.textContent !== left) ammo.textContent = left;
+    },
+    /** Off, or the gap between its lines in pixels. */
+    setCrosshair(gap: number | null, onTarget: boolean): void {
+      if (cross.hidden !== (gap === null)) cross.hidden = gap === null;
+      if (gap === null) return;
+      cross.style.setProperty('--gap', `${Math.round(gap)}px`);
+      cross.classList.toggle('hot', onTarget);
     },
     /** The arrest, across the whole screen. */
     setBusted(on: boolean): void {

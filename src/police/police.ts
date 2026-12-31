@@ -1,6 +1,6 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector3 } from 'three';
-import { TICK, groups } from '../core/physics';
+import { TICK } from '../core/physics';
 import type { Player } from '../player/player';
 import type { Traffic } from '../traffic/traffic';
 import type { TrafficCar } from '../traffic/trafficCar';
@@ -8,7 +8,7 @@ import { distanceTo, exitBeside } from '../vehicle/beside';
 import { RIDE, type Car } from '../vehicle/car';
 import { Ride } from '../vehicle/ride';
 import type { Random } from '../world/random';
-import { SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
+import { fly, type Shot } from '../weapons/bullet';
 import { Officer, clearLine } from './officer';
 import { ROAD_COUNT, onRoad, route, spotOn } from './streets';
 import { Wanted, type Crime } from './wanted';
@@ -29,9 +29,6 @@ const DOOR = 1.1; // and to get them out of a car
 const BUSTED = 3.6; // seconds the arrest is shown
 const BULLET = 0.075; // health
 const UNKNOWN_CAR = 15; // metres from which they notice who sits in a car they aren't looking for
-
-/** A bullet's way, for drawing. normal is set if it hit something solid. */
-export interface Shot { from: Vector3; to: Vector3; normal: Vector3 | null; hit: 'player' | 'car' | 'wall' | null }
 
 interface Patrol {
   car: TrafficCar;
@@ -387,7 +384,9 @@ export class Police {
         this.goal.set(wanted.last.x + Math.sin(turn) * out, wanted.last.y, wanted.last.z + Math.cos(turn) * out);
       } else this.goal.copy(wanted.last);
       const target = o.duty === 'hunt' && player.posture !== 'out' ? at : null;
-      o.tick(this.goal, target, wanted.stars >= SHOOTS_FROM, HASTE[wanted.stars]!);
+      // Nobody waits for the third star with a gun pointed at them.
+      const armed = wanted.stars >= SHOOTS_FROM || (wanted.stars > 0 && !driving && player.armed && player.aiming > 0.5);
+      o.tick(this.goal, target, armed, HASTE[Math.max(SHOOTS_FROM, wanted.stars)]!);
       if (o.fires) this.shoot(o, scene);
     }
   }
@@ -399,40 +398,24 @@ export class Police {
     const from = new Vector3(o.body.feet.x + Math.sin(h) * 0.75, o.body.feet.y + 1.42, o.body.feet.z + Math.cos(h) * 0.75);
     const chest = new Vector3(this.at.x, this.at.y + (driving ? 0.95 : 1.15), this.at.z);
     const moving = driving ? car.velocity.length() : player.actual.length();
-    const stray = STRAY[wanted.stars]! * (1 + Math.min(1.6, moving * 0.17));
+    const stray = STRAY[Math.max(SHOOTS_FROM, wanted.stars)]! * (1 + Math.min(1.6, moving * 0.17));
     const way = chest.sub(from).normalize();
     way.x += rnd.range(-stray, stray);
     way.y += rnd.range(-stray, stray) * 0.8;
     way.z += rnd.range(-stray, stray);
     way.normalize();
-    const hit = world.castRayAndGetNormal(new RAPIER.Ray(from, way), 70, true, undefined, groups(0xffff, SOLID | THIN | VEHICLE | TRAFFIC));
-    let far = hit?.timeOfImpact ?? 70;
-    let kind: Shot['hit'] = hit ? 'wall' : null;
-    let normal = hit ? new Vector3(hit.normal.x, hit.normal.y, hit.normal.z) : null;
-    if (!driving && player.posture !== 'out') {
-      // Nearest the bullet comes to the player's middle.
-      const [px, pz] = [player.feet.x - from.x, player.feet.z - from.z];
-      const flat = Math.hypot(way.x, way.z);
-      const along = (px * way.x + pz * way.z) / (flat * flat);
-      const [mx, my, mz] = [from.x + way.x * along - player.feet.x, from.y + way.y * along - player.feet.y, from.z + way.z * along - player.feet.z];
-      if (along > 0 && along < far && Math.hypot(mx, mz) < 0.3 && my > 0 && my < (player.posture === 'up' ? 1.8 : 0.7)) {
-        [far, kind, normal] = [along, 'player', null];
-        if (player.health <= BULLET) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
-        else player.hurt(BULLET);
-      }
-    }
-    const struck = hit && kind === 'wall' ? hit.collider.parent()?.handle : undefined;
-    if (struck !== undefined) {
-      if (struck === car.body.handle) {
+    const { far, normal, body, thing } = fly(world, from, way, 70, driving || player.posture === 'out' ? [] : [player]);
+    let kind: Shot['hit'] = normal ? 'wall' : null;
+    if (body) {
+      kind = 'player';
+      if (player.health <= BULLET) player.knockDown(new Vector3(way.x * 2.2, 1.4, way.z * 2.2), 1);
+      else player.hurt(BULLET);
+    } else if (thing !== undefined) {
+      const other = thing === car.body.handle ? car : this.traffic.cars.find((c) => c.body.handle === thing);
+      if (other) {
         kind = 'car';
-        car.ride.hurt(0.018);
-        if (driving && rnd.chance(0.3)) player.hurt(BULLET * 0.7);
-      } else {
-        const other = this.traffic.cars.find((c) => c.body.handle === struck);
-        if (other) {
-          kind = 'car';
-          other.ride.hurt(0.018);
-        }
+        other.ride.hurt(0.018);
+        if (other === car && driving && rnd.chance(0.3)) player.hurt(BULLET * 0.7);
       }
     }
     this.shots.push({ from, to: from.clone().addScaledVector(way, far), normal, hit: kind });

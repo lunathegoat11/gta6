@@ -66,10 +66,11 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     return new MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, ...options });
   };
   const models = new GLTFLoader();
-  const [sky, kit, trees, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
+  const [sky, kit, trees, shop, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
     new HDRLoader().loadAsync(at('textures/sky.hdr')),
     models.loadAsync(at('models/street-kit.glb')),
     models.loadAsync(at('models/trees.glb')),
+    models.loadAsync(at('models/shop.glb')),
     surface('asphalt', { color: 0xb4bccb }), surface('pavement', { color: new Color(1.12, 1.27, 1.5) }), surface('stone'), surface('bark'),
     picture('leaves.webp', true), picture('facade-shops.webp', true),
     ...BRICKS.flatMap((b) => [surface(`brick-${b}`), picture(`facade-${b}.webp`, true)]),
@@ -89,13 +90,17 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     marking: new MeshStandardMaterial({ roughness: 0.75 }),
     glow: new MeshBasicMaterial({ toneMapped: false }),
     tank: new MeshStandardMaterial({ roughness: 0.95 }),
-    ct_paint: new MeshStandardMaterial({ roughness: 0.45 }),
+    ct_paint: new MeshStandardMaterial({ roughness: 0.68 }),
     ct_metal: new MeshStandardMaterial({ color: 0x23272a, roughness: 0.45, metalness: 0.7 }),
     ct_cloth: new MeshStandardMaterial({ roughness: 0.9, side: DoubleSide }),
     ct_lamp: new MeshStandardMaterial({ color: 0xfff2d8, roughness: 0.3 }),
     window: windowGlass(light, false),
     shop: windowGlass(light, true),
     gap: new MeshStandardMaterial({ color: 0x08090b, roughness: 0.6 }),
+    /** Glass one can really see through, for places one can go into. */
+    clear: new MeshStandardMaterial({ color: 0x0b1214, roughness: 0.03, envMap: light, envMapIntensity: 0.9, transparent: true, opacity: 0.17, depthWrite: false }),
+    /** Rooms get less of the sky than the street does. */
+    indoor: new MeshStandardMaterial({ roughness: 0.82, envMap: light, envMapIntensity: 0.5 }),
     ct_bark: bark,
     ct_leaves: sway(new MeshStandardMaterial({ map: leaves, alphaTest: 0.36, side: DoubleSide, roughness: 1, envMapIntensity: 0.7, vertexColors: true, color: 0xf2ffd8 }), time),
   };
@@ -103,7 +108,7 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
   for (const t of [bark.normalMap!, bark.roughnessMap!]) t.repeat.set(1, 0.5);
 
   const library = new Map<string, Part[]>();
-  for (const { scene } of [kit, trees]) {
+  for (const { scene } of [kit, trees, shop]) {
     for (const node of scene.children) {
       const parts: Part[] = [];
       node.traverse((o) => {
@@ -111,10 +116,18 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
         if (!mesh.isMesh) return;
         const { name } = mesh.material;
         const glass = /glass$/.test(name) ? (node.name.startsWith('shop') ? 'shop' : node.name.startsWith('wall') ? 'gap' : 'window') : name;
+        if (/^(sh|gn)_/.test(name)) {
+          mesh.material.envMap = light;
+          mesh.material.envMapIntensity = 0.8;
+          if (name === 'sh_glass') Object.assign(mesh.material, { transparent: true, opacity: 0.16, depthWrite: false });
+        }
         parts.push({ geometry: mesh.geometry, material: own[glass] ?? mesh.material });
       });
       library.set(node.name, parts);
     }
+  }
+  for (const [open, shut] of [['open_glass', 'shop_glass'], ['open_door', 'shop_open']] as const) {
+    library.set(open, library.get(shut)!.map((p) => (p.material === own['shop'] ? { ...p, material: own['clear']! } : p)));
   }
   /** Wall panels come in one shape and three bricks. */
   BRICKS.forEach((brick, i) => {

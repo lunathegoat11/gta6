@@ -2,7 +2,7 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, PointLight, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
-import type { Shot } from '../police/police';
+import type { Shot } from '../weapons/bullet';
 import { Random } from '../world/random';
 
 /*
@@ -168,21 +168,15 @@ export class Gunfire {
     this.group.add(this.flashes, this.tracers, this.holes, this.light);
   }
 
-  fire({ from, to, normal, hit }: Shot): void {
+  fire({ from, to, normal, hit, pellet }: Shot): void {
     const way = this.v.copy(to).sub(from).normalize();
-    const f = this.flashes.geometry;
-    const i = this.nextFlash;
-    this.nextFlash = (i + 1) % FLASHES;
-    (f.getAttribute('aAt') as InstancedBufferAttribute).setXYZW(i, from.x, from.y, from.z, this.time).needsUpdate = true;
-    (f.getAttribute('aWay') as InstancedBufferAttribute).setXYZW(i, way.x, way.y, way.z, this.rnd.next()).needsUpdate = true;
+    if (!pellet) this.flash(from, way);
     const t = this.tracers.geometry;
     const j = this.nextTracer;
     this.nextTracer = (j + 1) % TRACERS;
     (t.getAttribute('aFrom') as InstancedBufferAttribute).setXYZW(j, from.x + way.x, from.y + way.y, from.z + way.z, this.time).needsUpdate = true;
     (t.getAttribute('aTo') as InstancedBufferAttribute).setXYZ(j, to.x, to.y, to.z).needsUpdate = true;
     this.quietAt = this.time + 0.5;
-    this.light.position.copy(from).addScaledVector(way, 0.4);
-    this.light.intensity = 46;
     // Cars drive off with their dents; holes stay where they are, so only walls and the road get them.
     if (hit !== 'wall' || !normal) return;
     const size = this.rnd.range(0.1, 0.15);
@@ -191,6 +185,16 @@ export class Gunfire {
     this.holes.setMatrixAt(this.nextHole, this.m);
     this.holes.instanceMatrix.needsUpdate = true;
     this.nextHole = (this.nextHole + 1) % HOLES;
+  }
+
+  private flash(from: Vector3, way: Vector3): void {
+    const f = this.flashes.geometry;
+    const i = this.nextFlash;
+    this.nextFlash = (i + 1) % FLASHES;
+    (f.getAttribute('aAt') as InstancedBufferAttribute).setXYZW(i, from.x, from.y, from.z, this.time).needsUpdate = true;
+    (f.getAttribute('aWay') as InstancedBufferAttribute).setXYZW(i, way.x, way.y, way.z, this.rnd.next()).needsUpdate = true;
+    this.light.position.copy(from).addScaledVector(way, 0.4);
+    this.light.intensity = 46;
   }
 
   update(dt: number): void {

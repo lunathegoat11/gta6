@@ -1,14 +1,18 @@
 import {
-  AnimationMixer, BoxGeometry, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
-  type AnimationAction, type Bone,
+  AnimationMixer, CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3,
+  type AnimationAction, type Bone, type Object3D,
 } from 'three';
 import type { Look } from '../people/looks';
 import { outfit } from './outfit';
+import { holdUp } from './hold';
 import { HEIGHT, PUNCH, RUN_SPEED, type Player } from './player';
 import { BONES, clip, makeSkeleton, type ClipName } from './skeleton';
 import { LYING } from './tumble';
 
 const UP = new Vector3(0, 1, 0);
+
+/** Models of the guns, filled in once they are loaded. */
+export const armory = new Map<Player['gun'], Object3D>();
 const HALF = HEIGHT / 2;
 const SCALE = 0.98; // the skeleton stands 1.82 m tall, people here 1.78
 const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
@@ -55,7 +59,7 @@ export class Figure {
   private middle = new Vector3();
   private reach = new Quaternion();
   private size: number;
-  private gun: Group | null = null;
+  private guns = new Map<Player['gun'], Object3D>();
 
   constructor(look: Look) {
     this.size = SCALE * look.tall;
@@ -134,9 +138,10 @@ export class Figure {
     this.lay('punch', swing >= 0 && swing < PUNCH.ends - 0.1 ? 1 : 0, jab, moving, dt);
     this.lay('hit', flinch < 0.42 ? 1 : 0, 0.1 + Math.min(flinch, 0.8), moving, dt);
     this.mixer.update(dt);
-    this.reachOut(Math.max(player.reaching, player.aiming));
-    if (this.gun) this.gun.visible = player.armed && player.aiming > 0.15;
-    else if (player.armed) this.draw();
+    this.reachOut(player.reaching);
+    if (player.armed) holdUp(this.bones, player.gun, player.tilt, MathUtils.smoothstep(player.aiming, 0, 1));
+    if (player.armed) this.draw(player.gun);
+    else for (const model of this.guns.values()) model.visible = false;
 
     // Into the bend when turning at speed.
     this.model.position.set(0, 0, 0);
@@ -169,7 +174,7 @@ export class Figure {
     this.mixer.update(dt);
     this.drawnY = null;
     this.speed = this.air = this.landed = 0;
-    if (this.gun) this.gun.visible = false;
+    for (const model of this.guns.values()) model.visible = false;
     this.placeShadow(at, ground);
   }
 
@@ -213,25 +218,20 @@ export class Figure {
     if (wanted) o.upper.time = o.legs.time = time;
   }
 
-  /** A pistol for the right hand. */
-  draw(): void {
-    if (this.gun) return;
-    const g = new Group();
-    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number) => {
-      const m = new Mesh(new BoxGeometry(w, h, d), new MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.6 }));
-      m.position.set(x, y, z);
-      g.add(m);
-    };
-    // In the T-pose the right arm points along -x, so that is where the barrel goes.
-    part(0.19, 0.034, 0.028, -0.15, 0.045, 0, 0x15171a);
-    part(0.15, 0.022, 0.024, -0.135, 0.02, 0, 0x0c0d0e);
-    part(0.045, 0.1, 0.026, -0.08, -0.03, 0, 0x0c0d0e);
-    this.gun = g;
-    g.visible = false;
-    this.bones[BONES.indexOf('RightHand')]!.add(g);
+  /** Puts the gun they hold into the right hand. */
+  draw(gun: Player['gun']): void {
+    for (const [name, model] of this.guns) model.visible = name === gun;
+    const model = armory.get(gun);
+    if (this.guns.has(gun) || !model) return;
+    const own = model.clone();
+    // At rest the right hand points along -x with its palm down. The gun lies in the palm, its top toward the thumb.
+    own.position.set(-0.085, -0.03, 0);
+    own.rotation.x = Math.PI / 2;
+    this.bones[BONES.indexOf('RightHand')]!.add(own);
+    this.guns.set(gun, own);
   }
 
-  /** Both hands out, for a car door or to hold a gun. */
+  /** Both hands out, for a car door or someone's arms. */
   private reachOut(share: number): void {
     if (share <= 0) return;
     for (const [bone, side] of [['LeftArm', -1], ['RightArm', 1]] as const) {

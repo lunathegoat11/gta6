@@ -172,6 +172,21 @@ export class Person {
     else this.flee(by.feet, 9);
   }
 
+  /** Hit by a bullet flying along way. */
+  shot(way: Vector3, harm: number, by: Player): void {
+    if (this.body.posture === 'out') return;
+    if (this.body.health <= harm) {
+      this.body.knockDown(this.way.set(way.x * 2.4, 1.3, way.z * 2.4), 1);
+      this.become('fall', 0);
+    } else {
+      if (this.body.posture === 'up') this.body.stagger(this.way.set(way.x, 0, way.z).multiplyScalar(1.4), harm);
+      else this.body.hurt(harm);
+      this.flee(by.feet, 12);
+    }
+    this.after = 'flee';
+    this.fear.copy(by.feet);
+  }
+
   /** Hit by a car or thrown by a blast. Call after the body has been knocked over. */
   toppled(from: Vector3): void {
     this.after = 'flee';

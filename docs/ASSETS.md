@@ -12,6 +12,7 @@ Everything here is CC0 (free for any use, no credit needed) unless it says other
 | fire escape, hydrant, trash can, trash bag, air conditioner | Poly Haven models of those names, thinned out in Blender |
 | shop fronts, awnings, wall panels, street lamp, traffic signal | Made for this game in Blender |
 | `trees.glb` | Made for this game in Blender |
+| `shop.glb`: guns, counter, wall rack, shelves, open door | Made for this game in Blender |
 | `facade-*.webp` | Rendered in Blender from the pieces above, for buildings nobody gets close to |
 | `src/player/clips.json` | Mixamo. Not CC0: free to use in a game, not to hand out as files |
 

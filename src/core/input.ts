@@ -2,7 +2,7 @@ import { Vector2 } from 'three';
 
 const KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'KeyT', 'Space', 'ShiftLeft', 'ShiftRight',
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Enter', 'KeyM',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Enter', 'KeyM', 'KeyX', 'Tab',
 ] as const;
 /** Asking about a key that isn't in the list above is a type error, not a key that never works. */
 type GameKey = (typeof KEYS)[number];
@@ -19,6 +19,9 @@ export class Input {
   private scroll = 0;
   private dragging = false;
   private clicked = false;
+  /** Mouse buttons held while the game has the mouse. */
+  trigger = false;
+  sights = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -32,18 +35,27 @@ export class Input {
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => {
       this.held.clear();
-      this.dragging = false;
+      this.dragging = this.trigger = this.sights = false;
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.locked) {
-        if (e.button === 0) this.clicked = true;
-        return;
-      }
+      if (this.locked) return;
       this.dragging = true;
       canvas.setPointerCapture(e.pointerId);
     });
-    canvas.addEventListener('pointerup', () => (this.dragging = false));
+    // Pointer events only report the first button that goes down, and one aims with one and fires with the other.
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.locked) return;
+      if (e.button === 0) this.clicked = this.trigger = true;
+      if (e.button === 2) this.sights = true;
+    });
+    window.addEventListener('pointerup', () => (this.dragging = false));
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.trigger = false;
+      if (e.button === 2) this.sights = false;
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.addEventListener('pointerlockchange', () => (this.trigger = this.sights = false));
     canvas.addEventListener('pointercancel', () => (this.dragging = false));
     canvas.addEventListener('click', () => {
       if (!this.locked) void this.capture();
@@ -67,7 +79,8 @@ export class Input {
     return document.pointerLockElement === this.canvas;
   }
 
-  private async capture(): Promise<void> {
+  /** Takes the mouse. Browsers allow it only right after a click or a key. */
+  async capture(): Promise<void> {
     try {
       await this.canvas.requestPointerLock();
     } catch {

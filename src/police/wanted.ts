@@ -4,7 +4,7 @@ import { TICK } from '../core/physics';
 export const MAX_STARS = 5;
 const FORGET = 3.5; // seconds out of sight before they start to search instead of chase
 
-export type Crime = 'theft' | 'assault' | 'ran over' | 'hit a patrol car' | 'hit an officer' | 'other';
+export type Crime = 'theft' | 'assault' | 'ran over' | 'hit a patrol car' | 'hit an officer' | 'gunfire' | 'shooting' | 'shot an officer' | 'other';
 /** What each is worth at the least, and the most stars it can lead to. */
 const LAW: Record<Crime, { least: number; most: number }> = {
   theft: { least: 1, most: 2 },
@@ -12,6 +12,9 @@ const LAW: Record<Crime, { least: number; most: number }> = {
   'ran over': { least: 1, most: 4 },
   'hit a patrol car': { least: 2, most: 4 },
   'hit an officer': { least: 3, most: 5 },
+  gunfire: { least: 1, most: 2 },
+  shooting: { least: 2, most: 4 },
+  'shot an officer': { least: 3, most: 5 },
   other: { least: 1, most: MAX_STARS },
 };
 

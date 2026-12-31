@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry } from 'three';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry, PointLight } from 'three';
 import { BRICKS, FLOOR, SHOP, type Brick, type Look } from './look';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import type { ParkedPlan } from '../traffic/traffic';
@@ -8,7 +8,7 @@ import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } 
 import type { SignalLamp, PropKind, PropPlan } from './props';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
-import { SignBatch } from './signs';
+import { ANYONE, GUN_SHOP, SignBatch, neon } from './signs';
 
 const SIDEWALK = 4.5;
 const CURB = 0.16;
@@ -25,6 +25,21 @@ const PAINT = [0x1c3554, 0x6e1512, 0xb4b8bc, 0x101214, 0x2c3a33, 0xd8d8d4];
 const PARKED = ['sedan', 'suv', 'coupe', 'sedan', 'sport', 'suv'] as const;
 
 const SIGNAL = 0xc79a1c;
+const ROOM = 9; // how deep a shop goes into its building
+const CEILING = 3.4;
+
+/** A shop one can go into. */
+export interface ShopPlan {
+  kind: 'guns';
+  /** The middle of the room. */
+  x: number; z: number;
+  /** Where the clerk stands, where one stands to buy, and the way in. */
+  clerk: { x: number; z: number };
+  customer: { x: number; z: number };
+  door: { x: number; z: number };
+  neon: { word: string; color: string; x: number; y: number; z: number; width: number };
+}
+
 const cube = () => new BoxGeometry();
 
 class BlockBuilder {
@@ -52,13 +67,17 @@ class BlockBuilder {
   solids: Solid[] = [];
   props: PropPlan[] = [];
   parked: ParkedPlan[] = [];
+  /** Places one can go into. */
+  shops: ShopPlan[] = [];
+  /** Lamps indoors. */
+  private lights = new ShapeBatch({ shape: cube, material: 'glow' }, false);
   nextShop = 0;
 
   constructor(private rnd: Random) {}
 
   /** Every batch of things that never move. */
   get still(): ShapeBatch[] {
-    return [this.boxes, this.paint, this.slabs, this.staves, this.cones, this.blobs, ...this.models.values()];
+    return [this.boxes, this.paint, this.slabs, this.staves, this.cones, this.blobs, this.lights, ...this.models.values()];
   }
 
   /** Everything that build() adds to the loose batches and to the solids becomes one movable thing. */
@@ -207,7 +226,7 @@ class BlockBuilder {
    * One side of a building, modelled: shops, then rows of windows in brick, then a cornice. (x, z) is the
    * middle of the wall at the bottom and (nx, nz) points out of it.
    */
-  private facade(x: number, z: number, width: number, nx: number, nz: number, floors: number, brick: Brick, top: number, shops: boolean): void {
+  private facade(x: number, z: number, width: number, nx: number, nz: number, floors: number, brick: Brick, top: number, shops: boolean, venue?: number): void {
     const { deco } = this;
     const yaw = Math.atan2(nx, nz);
     const bays = Math.max(2, Math.round(width / BAY));
@@ -220,16 +239,18 @@ class BlockBuilder {
     };
 
     const paint = deco.pick(SHOP_PAINT);
-    const door = deco.int(0, bays - 1);
-    const awning = shops && deco.chance(0.55) ? deco.pick(AWNING) : null;
+    const any = deco.int(0, bays - 1);
+    const door = venue === undefined ? any : Math.floor(bays / 2);
+    const awning = shops && deco.chance(0.55) && venue === undefined ? deco.pick(AWNING) : null;
+    const [glazed, entrance] = venue === undefined ? ['shop_glass', 'shop_door'] : ['open_glass', 'open_door'];
     for (let i = 0; i < bays; i++) {
       const [bx, bz] = bay(i);
-      this.kit(i === door ? 'shop_door' : 'shop_glass').put(bx, CURB, bz, yaw, paint, w);
+      this.kit(i === door ? entrance! : glazed!).put(bx, CURB, bz, yaw, paint, w);
       if (awning !== null && i !== door) this.kit('awning').put(bx, CURB, bz, yaw, awning, w);
     }
     if (shops) {
       const signWidth = Math.min(width - 0.6, 9.5);
-      this.signs.add(this.nextShop++, x + nx * 0.135, CURB + 3.66, z + nz * 0.135, signWidth, signWidth / 11.9, yaw);
+      this.signs.add(venue ?? ANYONE * 100 + this.nextShop++, x + nx * 0.135, CURB + 3.66, z + nz * 0.135, signWidth, signWidth / 11.9, yaw);
     }
 
     // The same few window shapes in every row, mirrored around the middle.
@@ -303,7 +324,10 @@ class BlockBuilder {
     const floors = tower ? rnd.int(9, 14) : rnd.int(3, 6);
     const brick = deco.pick(BRICKS);
     const top = SHOP + floors * FLOOR;
-    this.block(x, 0, z, width, top, ROW_DEPTH);
+    // One of them can be walked into.
+    const venue = side === 1 && !tower && Math.abs(x - 41) < 5 && this.shops.length === 0 ? GUN_SHOP : undefined;
+    if (venue === undefined) this.block(x, 0, z, width, top, ROW_DEPTH);
+    else this.gunShop(x, front, width, top);
 
     // Behind the modelled fronts stands a plain box wearing a picture of the same brick. Higher up it comes
     // forward and takes over, where nobody can tell from the street.
@@ -312,10 +336,14 @@ class BlockBuilder {
       this.box(`facade_${brick}`).stand(cx, from, z - (side * by) / 2, width - (tower ? by : 0), to - from, ROW_DEPTH - by, 0xffffff);
     };
     const seam = SHOP + Math.min(floors, MODELLED) * FLOOR;
-    inset(0, seam, 1.2);
+    if (venue === undefined) inset(0, seam, 1.2);
+    else {
+      inset(CEILING + 0.1, seam, 1.2);
+      this.box(`facade_${brick}`).stand(x, 0, (front - ROOM + back) / 2, width, CEILING + 0.1, ROW_DEPTH - ROOM, 0xffffff);
+    }
     if (seam < top) inset(seam, top, 0);
 
-    this.facade(x, front, width, 0, side, floors, brick, top, true);
+    this.facade(x, front, width, 0, side, floors, brick, top, true, venue);
     if (tower) this.facade(x + (avenue * width) / 2, z, ROW_DEPTH, avenue, 0, floors, brick, top, true);
 
     if (tower && rnd.chance(0.75)) {
@@ -327,6 +355,64 @@ class BlockBuilder {
       this.roofTop(x, top + extra * FLOOR, z, w, d, true);
     } else this.roofTop(x, top, z, width, ROW_DEPTH, tower || deco.chance(0.4));
     if (!tower && deco.chance(0.6)) this.fireEscape(x + deco.range(-1, 1) * Math.max(0, width / 2 - 2.6), front, side, floors);
+  }
+
+  /** A room on the ground floor behind an open door: counter, racks, shelves, and someone to sell you things. */
+  private gunShop(x: number, front: number, width: number, top: number): void {
+    const back = front - ROOM;
+    const deep = front - 0.3 - back;
+    const middle = back + deep / 2;
+    const inner = width - 0.4;
+    // Solid all around, with a ceiling, but only glass and a gap toward the street.
+    this.block(x, CEILING, front - ROW_DEPTH / 2, width, top - CEILING, ROW_DEPTH);
+    this.block(x, 0, (back + front - ROW_DEPTH) / 2, width, CEILING, ROW_DEPTH - ROOM);
+    for (const s of [-1, 1]) this.block(x + s * (width / 2 - 0.1), 0, front - ROOM / 2, 0.2, CEILING, ROOM);
+    const bay = width / 3;
+    const gap = 0.62 * (bay / BAY);
+    for (const s of [-1, 1]) {
+      this.block(x + s * bay, 0, front - 0.05, bay, CEILING, 0.3, THIN);
+      this.block(x + (s * (gap + bay / 2)) / 2, 0, front - 0.05, bay / 2 - gap, CEILING, 0.3, THIN);
+      this.block(x + s * (gap + 0.05), 0, front - 0.4, 0.08, CEILING, 0.75, THIN);
+    }
+    const room = this.box('indoor');
+    room.stand(x, CURB - 0.02, middle, inner, 0.03, deep + 0.4, 0x5e4a38);
+    room.stand(x, CEILING - 0.04, middle, inner, 0.05, deep, 0x9d998f);
+    room.stand(x, CURB, back + 0.02, inner, CEILING - CURB, 0.04, 0x474d48);
+    for (const s of [-1, 1]) {
+      room.stand(x + s * (inner / 2 - 0.02), CURB, middle, 0.04, CEILING - CURB, deep, 0x5d5b52);
+      room.stand(x + s * (inner / 2 - 0.05), CURB, middle, 0.03, 0.14, deep, 0x17140f);
+    }
+    for (const z of [back + 2, back + 5.4]) for (const s of [-1, 1]) {
+      this.lights.add(x + s * 2.1, CEILING - 0.06, z, 2.3, 0.03, 0.16, new Color(4.5, 4, 3.1));
+      room.stand(x + s * 2.1, CEILING - 0.05, z, 2.4, 0.05, 0.26, 0x33322f);
+    }
+
+    // What is for sale hangs on the wall behind the counter and lies under its glass.
+    const guns = ['gun_rifle', 'gun_shotgun', 'gun_smg', 'gun_pistol'] as const;
+    for (const i of [-1, 0, 1]) {
+      this.kit('rack').put(x + i * 3.05, CURB + 0.95, back + 0.06, 0);
+      for (let row = 0; row < 4; row++) {
+        const model = guns[(row + (i === 0 ? 0 : 1)) % (i === 0 ? 4 : 3)]!;
+        const small = model === 'gun_pistol';
+        const across = small ? [-1.1, -0.7, -0.3, 0.1, 0.5, 0.9] : [-0.72, 0.62];
+        for (const a of across) this.kit(model).put(x + i * 3.05 + a, CURB + 1.28 + row * 0.44, back + 0.12, 0, 0xffffff, 1.1, 1.1, 1.1);
+      }
+    }
+    const counter = back + 2.35;
+    for (const s of [-1, 1]) {
+      this.kit('counter').put(x + s * 1.5, CURB, counter, 0);
+      for (let k = 0; k < 5; k++) this.kit(k % 2 ? 'gun_pistol' : 'gun_smg').add(x + s * 1.5 - 1.05 + k * 0.52, CURB + 0.71, counter, 0.9, 0.9, 0.9, 0xffffff, { x: Math.PI / 2, y: 0 });
+    }
+    this.block(x, CURB, counter, 6, 1.05, 0.74, THIN);
+    for (const s of [-1, 1]) for (const z of [back + 4.4, back + 6.05]) {
+      const at = x + s * (inner / 2 - 0.05);
+      this.kit('shelf').put(at, CURB, z, (-s * Math.PI) / 2);
+      this.block(at - s * 0.18, CURB, z, 0.4, 2, 1.5, THIN);
+    }
+    this.shops.push({
+      kind: 'guns', x, z: middle, clerk: { x, z: back + 1.25 }, customer: { x, z: counter + 0.95 }, door: { x, z: front },
+      neon: { word: 'GUNS', color: '#ff3a24', x: x + bay, y: CURB + 1.95, z: front - 0.24, width: 1.9 },
+    });
   }
 
   buildings(): void {
@@ -489,8 +575,15 @@ export function createBlock(seed: number, look: Look) {
   const b = layOutBlock(seed);
   const group = new Group();
   group.add(createRoad(look), ...b.still.flatMap((s) => s.build(look)), b.signs.build());
+  for (const { neon: n, x, z } of b.shops) {
+    const sign = neon(n.word, n.color, n.width);
+    sign.position.set(n.x, n.y, n.z);
+    const lamp = new PointLight(0xffe0b4, 38, 12, 1.3);
+    lamp.position.set(x, 2.75, z + 0.4);
+    group.add(sign, lamp);
+  }
   // Props need to find the drawn copies that belong to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build(look)] as const));
   group.add(...[...looseMeshes.values()].flat());
-  return { group, solids: b.solids, props: b.props, parked: b.parked, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
+  return { group, solids: b.solids, props: b.props, parked: b.parked, shops: b.shops, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
 }

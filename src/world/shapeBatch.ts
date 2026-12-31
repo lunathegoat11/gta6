@@ -39,7 +39,7 @@ export class ShapeBatch {
       const mesh = new InstancedMesh(geometry, material, this.matrices.length);
       this.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       this.colors.forEach((c, i) => mesh.setColorAt(i, c));
-      mesh.userData['casts'] = this.castShadow; // sunlight.ts decides in which frames
+      mesh.userData['casts'] = this.castShadow && !material.transparent; // sunlight.ts decides in which frames
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.computeBoundingSphere();

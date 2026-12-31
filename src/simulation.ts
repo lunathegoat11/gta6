@@ -1,17 +1,20 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3, type InstancedMesh } from 'three';
+import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { Crowd } from './people/crowd';
 import { People } from './people/people';
-import { inReach, type Alarm, type Hazard, type Person } from './people/person';
+import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
-import { Player, RADIUS, type Command } from './player/player';
+import { Player, RADIUS, type Command, type Trigger } from './player/player';
 import { Traffic, runsInto, type ParkedPlan } from './traffic/traffic';
 import type { TrafficCar } from './traffic/trafficCar';
 import { clearLine } from './police/officer';
 import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
 import type { Ride } from './vehicle/ride';
+import { Arsenal, SPECS } from './weapons/arsenal';
+import { fly, type Shot } from './weapons/bullet';
+import type { ShopPlan } from './world/block';
 import { Props, type PropPlan } from './world/props';
 import { Random } from './world/random';
 import type { ShapeBatch } from './world/shapeBatch';
@@ -27,10 +30,12 @@ const FIST = 0.19; // health a punch costs
 const STRANGER_FIST = 0.1; // and one the player takes
 const WITNESS = 22; // metres from which someone sees a punch and calls it in
 const CROWD = 16;
+const CLERK_FACE = 48; // a sturdy fellow who doesn't scare easily
+const EARSHOT = 55; // metres from which someone hears a gun and calls it in
 const STILL: Command = { x: 0, z: 0, run: false };
 const PRECINCT = new Vector3(-61, 0.2, 25); // where the player walks free after an arrest
 
-export interface Plan { props: PropPlan[]; parked: ParkedPlan[] }
+export interface Plan { props: PropPlan[]; parked: ParkedPlan[]; shops: ShopPlan[] }
 
 interface Theft { target: TrafficCar; time: number; from: Vector3; door: Vector3; side: number; occupied: boolean }
 
@@ -49,6 +54,20 @@ export class Simulation {
   readonly everyone: Person[];
   /** Punches that landed this tick: where, and on whom. */
   readonly punches: { at: Vector3; on: Player }[] = [];
+  /** What the player carries. */
+  readonly arsenal = new Arsenal();
+  /** Bullets fired this tick, by anyone. */
+  readonly shots: Shot[] = [];
+  /** The trigger was pulled on an empty magazine this tick. */
+  clicked = false;
+  /** Someone is in the sights. */
+  onTarget = false;
+  readonly shops: { plan: ShopPlan; clerk: Person }[];
+  private raised = 0;
+  private pull = 0;
+  private sinceShot = 60;
+  private wasOut = false;
+  private luck = new Random(65);
   private cars: Hazard[];
   private sinceAssault = 60;
   driving = false;
@@ -74,7 +93,12 @@ export class Simulation {
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
     this.people = new People(world, this.traffic);
     this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
-    this.everyone = [...this.people.all, ...this.crowd.all];
+    this.shops = plan.shops.map((shop, i) => {
+      const clerk = new Person(world);
+      clerk.appear(CLERK_FACE + i, new Vector3(shop.clerk.x, 0.2, shop.clerk.z));
+      return { plan: shop, clerk };
+    });
+    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.map((s) => s.clerk)];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911));
   }
@@ -199,7 +223,7 @@ export class Simulation {
   }
 
   /** One physics tick. */
-  tick(command: Command, pedals: Pedals): void {
+  tick(command: Command, pedals: Pedals, trigger: Trigger | null = null): void {
     const { player, car, props, traffic, people, world } = this;
     this.blasts.length = 0;
     this.spills.length = 0;
@@ -207,6 +231,7 @@ export class Simulation {
     if (this.police.busted > 0) player.tick(STILL);
     else if (this.theft) this.tickTheft(this.theft, pedals);
     else if (!this.driving) player.tick(command);
+    this.handleGun(trigger);
     player.recover();
     if (car.driver === ROLLING && car.velocity.length() < 1) car.driver = null;
     car.tick();
@@ -218,6 +243,7 @@ export class Simulation {
     const street = { world, cars: this.cars, player, onFoot: !this.driving };
     people.tick(street);
     this.crowd.tick(street);
+    this.keepShops(street);
     this.throwPunches();
     this.runDown();
     this.enforce();
@@ -238,6 +264,122 @@ export class Simulation {
     traffic.read();
     const worst = Math.max(0, ...car.impacts.map((i) => i.strength), ...traffic.crashes.map((c) => c.strength));
     if (worst > 5) this.alarm('crash', (traffic.crashes[0]?.point ?? car.position).clone());
+  }
+
+  /** Raises, aims and fires whatever the player holds. */
+  private handleGun(trigger: Trigger | null): void {
+    const { arsenal, player, world } = this;
+    arsenal.tick();
+    this.shots.length = 0;
+    this.clicked = this.onTarget = false;
+    this.sinceShot += TICK;
+    this.raised -= TICK;
+    this.pull -= TICK;
+    const { held } = arsenal;
+    player.armed = held !== null && !this.driving;
+    if (held) player.gun = held;
+    const able = trigger !== null && held !== null && !this.driving && !this.theft && player.posture === 'up' && player.swing < 0 && !this.police.busted;
+    if (able && trigger.fresh) this.pull = 0.4; // the gun may have to come up first
+    if (able && (trigger.held || trigger.fresh)) this.raised = 1.1;
+    const up = able && (trigger.aim || this.raised > 0);
+    player.aiming = MathUtils.clamp(player.aiming + (up ? 7 : -4) * TICK, 0, 1);
+    player.facing = up ? Math.atan2(trigger.way.x, trigger.way.z) : null;
+    if (up) player.tilt = Math.asin(MathUtils.clamp(trigger.way.y, -1, 1));
+    if (!up || player.aiming < 0.9) return;
+
+    // What the crosshair is on. The camera stands behind the player, so start level with them.
+    const spec = SPECS[held];
+    const bodies = [...this.everyone, ...this.police.officers].filter((p) => p.active).map((p) => p.body);
+    const chest = new Vector3(player.feet.x, player.feet.y + 1.4, player.feet.z);
+    const start = trigger.from.clone().addScaledVector(trigger.way, Math.max(0, chest.clone().sub(trigger.from).dot(trigger.way)));
+    const sight = fly(world, start, trigger.way, spec.range, bodies);
+    this.onTarget = sight.body !== null && sight.body.posture !== 'out';
+    if (!trigger.held && this.pull <= 0) return;
+    const went = arsenal.fire(this.pull > 0);
+    if (went) this.pull = 0;
+    this.clicked = went === 'click';
+    if (went !== true) return;
+
+    const { heading, feet } = player;
+    const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+    const reach = held === 'pistol' ? 0.72 : 0.95;
+    const from = new Vector3(feet.x + sin * reach - cos * 0.1, feet.y + 1.44 + player.tilt * 0.6, feet.z + cos * reach + sin * 0.1);
+    const goal = start.addScaledVector(trigger.way, sight.far);
+    const stray = (spec.stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12);
+    let shotSomeone = false;
+    let shotOfficer = false;
+    for (let i = 0; i < spec.pellets; i++) {
+      const way = goal.clone().sub(from).normalize();
+      way.x += this.luck.range(-stray, stray);
+      way.y += this.luck.range(-stray, stray) * 0.8;
+      way.z += this.luck.range(-stray, stray);
+      way.normalize();
+      const { far, normal, body, head, thing } = fly(world, from, way, spec.range, bodies);
+      const shot: Shot = { from, to: from.clone().addScaledVector(way, far), normal, hit: normal ? 'wall' : null };
+      if (i > 0) shot.pellet = true;
+      const harm = spec.harm * (head ? 3 : 1);
+      const officer = this.police.officers.find((o) => o.body === body);
+      const person = this.everyone.find((p) => p.body === body);
+      if (officer) {
+        // Vests take a part of it.
+        const hurt = head ? harm : harm * 0.65;
+        if (officer.body.posture !== 'out') {
+          if (officer.body.health <= hurt) officer.body.knockDown(new Vector3(way.x * 2.2, 1.3, way.z * 2.2), 1);
+          else if (officer.body.posture === 'up') officer.body.stagger(new Vector3(way.x, 0, way.z), hurt);
+          else officer.body.hurt(hurt);
+        }
+        shotOfficer = true;
+      } else if (person) {
+        person.shot(way, harm, player);
+        shotSomeone = true;
+      } else if (thing !== undefined) {
+        const car = [this.car, ...this.traffic.cars].find((c) => c.body.handle === thing);
+        if (car) {
+          shot.hit = 'car';
+          car.ride.hurt(0.05 * spec.harm);
+        }
+      }
+      if (body) {
+        shot.hit = 'person';
+        if (i === 0 || this.luck.chance(0.3)) this.spills.push({ at: body.feet.clone(), size: 0.5 });
+      }
+      this.shots.push(shot);
+    }
+    this.alarm('gunshot', from.clone());
+    if (shotOfficer) this.police.report('shot an officer', feet);
+    else if (shotSomeone) this.police.report('shooting', feet);
+    else if (this.sinceShot > 8 && this.everyone.some((p) => p.active && p.body.posture === 'up' && p.body.feet.distanceTo(feet) < EARSHOT)) this.police.report('gunfire', feet);
+    this.sinceShot = 0;
+  }
+
+  /** The shop whose counter the player stands at, if someone is there to serve them. */
+  shopInReach(): { plan: ShopPlan; clerk: Person } | null {
+    const { player } = this;
+    if (this.driving || player.posture !== 'up') return null;
+    return this.shops.find(({ plan, clerk }) =>
+      Math.hypot(player.feet.x - plan.customer.x, player.feet.z - plan.customer.z) < 1.7
+      && clerk.active && clerk.body.posture === 'up' && (clerk.state === 'walk' || clerk.state === 'look')
+      && Math.hypot(clerk.body.feet.x - plan.clerk.x, clerk.body.feet.z - plan.clerk.z) < 1.5) ?? null;
+  }
+
+  private keepShops(street: Street): void {
+    const { player } = this;
+    for (const { plan, clerk } of this.shops) {
+      const post = plan.clerk;
+      const far = Math.hypot(clerk.body.feet.x - post.x, clerk.body.feet.z - post.z);
+      const away = Math.hypot(player.feet.x - plan.x, player.feet.z - plan.z);
+      // Whatever happened, by the time the player comes back someone minds the shop again.
+      if (!clerk.active || (away > 45 && (far > 3 || clerk.body.posture === 'out'))) {
+        if (away > 45) clerk.appear(clerk.face, new Vector3(post.x, 0.2, post.z));
+        continue;
+      }
+      clerk.live(street, ({ body, command }) => {
+        if (far > 0.35) {
+          command.x = (post.x - body.feet.x) / Math.max(far, 1);
+          command.z = (post.z - body.feet.z) / Math.max(far, 1);
+        } else body.turnTo(away < 7 && !this.driving ? Math.atan2(player.feet.x - body.feet.x, player.feet.z - body.feet.z) : 0);
+      });
+    }
   }
 
   /** Lets everyone within sight or earshot know that something happened. Gunshots will come through here too. */
@@ -366,7 +508,11 @@ export class Simulation {
       }
     }
     police.tick({ world, player, car, driving });
+    this.shots.push(...police.shots);
     if (police.shots.length) this.alarm('gunshot', police.shots[0]!.from.clone());
+    const out = player.posture === 'out' && !this.driving;
+    if (police.released || (out && !this.wasOut)) this.arsenal.fine();
+    this.wasOut = out;
     if (police.pulls && this.driving) {
       // Out of the car and onto the road.
       const spot = exitBeside(world, car.body, car.position, car.heading, car.halfWidth, car.halfLength, player.shape, player.centreHeight, police.pulls.side);

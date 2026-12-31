@@ -45,6 +45,17 @@ export interface Command {
   run: boolean;
 }
 
+/** What the player does with a gun this tick. way is where the camera looks, from its own place. */
+export interface Trigger {
+  from: Vector3;
+  way: Vector3;
+  /** Looking down the sights. */
+  aim: boolean;
+  /** The trigger is held, and whether that has just begun. */
+  held: boolean;
+  fresh: boolean;
+}
+
 /** Physics side of the player, stepped at a fixed rate. Positions are at the feet. */
 export class Player {
   readonly feet = new Vector3();
@@ -71,6 +82,12 @@ export class Player {
   /** How far a gun is raised, 0 to 1, and whether there is one in the hand. */
   aiming = 0;
   armed = false;
+  /** Which gun, for drawing. */
+  gun: 'pistol' | 'smg' | 'shotgun' | 'rifle' = 'pistol';
+  /** How far up it points, radians. */
+  tilt = 0;
+  /** Faces this way whatever the legs do, or null. */
+  facing: number | null = null;
   /** Someone has a grip on them this tick. */
   held = false;
   /** Metres to be moved aside in the next tick, by someone standing too close. */
@@ -314,7 +331,11 @@ export class Player {
     if (this.flinch < FLINCH) speed *= 0.3;
     if (this.held) speed *= 0.4;
     this.held = false;
-    if (command.x !== 0 || command.z !== 0) this.turnTo(Math.atan2(command.x, command.z));
+    if (this.facing !== null) {
+      speed = Math.min(speed, WALK_SPEED * 1.15);
+      this.turnTo(this.facing);
+      this.turnTo(this.facing); // twice as quick with a gun up
+    } else if (command.x !== 0 || command.z !== 0) this.turnTo(Math.atan2(command.x, command.z));
     // Quick to respond on the ground, little steering in the air.
     const grip = 1 - Math.exp(-(this.grounded ? 14 : 3) * TICK);
     v.x += (command.x * speed - v.x) * grip;

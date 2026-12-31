@@ -17,10 +17,13 @@ Then open the address it prints. `npm run build` makes the production version in
 | --- | --- | --- |
 | W A S D | walk | gas, brake, steer |
 | Space | jump | handbrake |
-| Click or Q | punch | |
+| Click | punch, or shoot with a gun in hand | |
+| Q | punch | |
+| Right mouse (hold) or X (on and off) | aim | |
+| Tab (hold) | gun wheel: move the mouse or press A and D, let go to pick | |
 | M | sound on or off | sound on or off |
-| E | get in, or steal a car from its driver | get out, or bail out if the car is moving |
-| R | | repair the car and put it back on its wheels |
+| E | get in, steal a car from its driver, or buy at a counter | get out, or bail out if the car is moving |
+| R | reload | repair the car and put it back on its wheels |
 | T | reset the street, wrecks and the car | reset the street and wrecks |
 | F | fly camera | fly camera |
 | H | show or hide help | show or hide help |

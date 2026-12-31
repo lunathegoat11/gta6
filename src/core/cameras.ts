@@ -27,14 +27,23 @@ export class FollowCamera {
   private pitch = -0.17;
   private wanted = 4.4;
   private distance = 4.4;
+  /** Slower while looking down the sights. */
+  steady = 1;
   private pivotY: number | null = null;
   private delta = new Vector2();
   private look = new Euler(0, 0, 0, 'YXZ');
   private back = new Vector3();
   private pivot = new Vector3();
+  private side = new Vector3();
 
   constructor(private camera: PerspectiveCamera, private world: RAPIER.World, yaw: number) {
     this.yaw = yaw;
+  }
+
+  /** The gun jumps in the hand. */
+  kick(up: number, aside: number): void {
+    this.pitch = Math.min(0.6, this.pitch + up);
+    this.yaw += aside;
   }
 
   /** Start again behind someone, for example after they get out of a car. */
@@ -48,13 +57,19 @@ export class FollowCamera {
   /** Call before moving the player, so movement uses this frame's view direction. */
   turn(input: Input): void {
     input.takeLook(this.delta);
-    this.yaw -= this.delta.x * SENSITIVITY;
-    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SENSITIVITY, -1.25, 0.6);
+    this.yaw -= this.delta.x * SENSITIVITY * this.steady;
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SENSITIVITY * this.steady, -1.25, 0.6);
     this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 2, 8);
   }
 
-  /** feet is the player's drawn position. Returns the distance to the player. */
-  follow(feet: Vector3, dt: number): number {
+  /** How far it has moved in over the shoulder, 0 to 1. */
+  close = 0;
+
+  /** feet is the player's drawn position. aiming brings it in over the right shoulder. Returns the distance to the player. */
+  follow(feet: Vector3, dt: number, aiming = false): number {
+    const before = this.close;
+    this.close = MathUtils.damp(this.close, aiming ? 1 : 0, 11, dt);
+    this.pitch += (this.close - before) * 0.13; // from looking down on them to looking level
     // Height follows with a slight lag, which hides the pop of stepping up a curb.
     const height = feet.y + 1.55;
     this.pivotY = this.pivotY === null ? height : MathUtils.damp(this.pivotY, height, 18, dt);
@@ -64,8 +79,13 @@ export class FollowCamera {
     this.camera.quaternion.setFromEuler(this.look);
     this.back.set(0, 0, 1).applyQuaternion(this.camera.quaternion);
     this.pivot.set(feet.x, this.pivotY, feet.z);
-
-    const free = clearDistance(this.world, this.pivot, this.back, this.wanted);
+    if (this.close > 0.01) {
+      // Sideways first, as far as walls allow, then back.
+      this.side.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      this.pivot.addScaledVector(this.side, clearDistance(this.world, this.pivot, this.side, 0.62 * this.close));
+    }
+    const wanted = MathUtils.lerp(this.wanted, Math.min(this.wanted, 2), this.close);
+    const free = clearDistance(this.world, this.pivot, this.back, wanted);
     // Pull in at once so walls never cross the view; ease back out.
     this.distance = free < this.distance ? free : MathUtils.damp(this.distance, free, 6, dt);
     this.camera.position.copy(this.back).multiplyScalar(this.distance).add(this.pivot);

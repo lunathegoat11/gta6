@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
   ACESFilmicToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
-  Quaternion, Scene, Vector3, WebGLRenderer, type Object3D,
+  Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { CrashFeel } from './core/crashFeel';
 import { ChaseCamera, FlyCamera, FollowCamera } from './core/cameras';
@@ -15,9 +15,13 @@ import { Gunfire } from './effects/gunfire';
 import { LightBars } from './effects/lightBars';
 import { Sound } from './audio/sound';
 import { Radar } from './ui/radar';
-import { Figure } from './player/figure';
+import { Figure, armory } from './player/figure';
+import { GunWheel } from './ui/gunWheel';
+import { photograph, single } from './ui/pictures';
+import { ShopMenu } from './ui/shopMenu';
+import { GUNS, SPECS } from './weapons/arsenal';
 import { PLAYER_LOOK, officerLook, strangerLook } from './people/looks';
-import type { Command, Player } from './player/player';
+import type { Command, Player, Trigger } from './player/player';
 import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
 import { TrafficModel } from './traffic/trafficModel';
@@ -38,6 +42,7 @@ const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
 const STOPPED = 3; // metres per second
+const REWARD = 2500; // dollars for the errand
 const SUN = 0.38; // where the sun stands, as an angle from east toward south
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
 
@@ -65,7 +70,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const world = await createWorld(block.solids);
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
-  const { props, player, car, traffic, people } = sim;
+  const { props, player, car, traffic, people, arsenal } = sim;
+  for (const gun of GUNS) armory.set(gun, single(look, `gun_${gun}`));
+  const pictures = photograph(renderer, look);
   const garage = new Garage(look.light);
   player.heading = FACING_WEST + Math.PI;
   const figure = new Figure(PLAYER_LOOK);
@@ -112,6 +119,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const counter = new FpsCounter(root, renderer);
   const hud = addHud(root);
   const radar = new Radar(root);
+  const wheel = new GunWheel(root, arsenal, pictures);
+  const shop = new ShopMenu(root, arsenal, pictures, (result) => (result === 'gun' || result === 'ammo' ? sound.till() : sound.click()));
   for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
 
@@ -125,6 +134,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   resize();
 
   const command: Command = { x: 0, z: 0, run: false };
+  const trigger: Trigger = { from: new Vector3(), way: new Vector3(), aim: false, held: false, fresh: false };
+  /** X keeps the gun up without holding a button, which a trackpad makes hard. */
+  let sights = false;
+  const turned = new Vector2();
   const pedals: Pedals = { throttle: 0, steer: 0, handbrake: false };
   const drawn = new Vector3();
   const drawnTurn = new Quaternion();
@@ -172,7 +185,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const readControls = () => {
     const { right, forward } = input;
-    const active = !flying;
+    const active = !flying && !shop.open;
     pedals.throttle = active ? forward : 0;
     pedals.steer = active ? -right : 0;
     pedals.handbrake = active && input.down('Space');
@@ -184,7 +197,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
     command.z = (-right * sin - forward * cos) * scale;
     command.run = input.fast;
     if (active && !sim.driving && input.takePress('Space')) player.jump();
-    if (active && !sim.driving && !sim.theft && (input.takePress('KeyQ') || input.takeClick())) player.punch();
+    const clicked = input.takeClick();
+    const free = active && !sim.driving && !sim.theft && !wheel.open;
+    if (free && (input.takePress('KeyQ') || (clicked && !arsenal.held))) player.punch();
+    if (input.takePress('KeyX')) sights = !sights && arsenal.held !== null;
+    if (!arsenal.held || sim.driving) sights = false;
+    trigger.from.copy(camera.position);
+    camera.getWorldDirection(trigger.way);
+    trigger.aim = free && arsenal.held !== null && (sights || input.sights);
+    trigger.held = free && input.trigger;
+    trigger.fresh ||= free && clicked && arsenal.held !== null;
   };
 
   const drawPerson = (f: Figure, who: Player, blend: number, dt: number) => {
@@ -203,8 +225,32 @@ export async function startGame(root: HTMLElement): Promise<void> {
       if (flying) fly.start();
     }
     const near = sim.carInReach();
-    if (!flying && input.takePress('KeyE')) {
-      if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
+    const counter = sim.shopInReach();
+    if (shop.open) {
+      if (!counter || sim.police.stars > 0 || input.takePress('KeyE') || input.takePress('Tab')) {
+        shop.close();
+        void input.capture();
+      }
+      else if (input.takePress('KeyW') || input.takePress('ArrowUp')) shop.move(-1);
+      else if (input.takePress('KeyS') || input.takePress('ArrowDown')) shop.move(1);
+      else if (input.takePress('Enter') || input.takePress('Space')) shop.buy();
+    } else if (!sim.driving && !flying && input.takePress('Tab') && sim.police.busted <= 0) wheel.show();
+    if (wheel.open) {
+      input.takeLook(turned);
+      wheel.steer(turned.x, turned.y, Number(input.takePress('KeyD')) - Number(input.takePress('KeyA')) + Math.sign(input.takeScroll()));
+      if (!input.down('Tab') || sim.driving) {
+        arsenal.hold(wheel.close());
+        sound.click();
+      }
+    }
+    if (!flying && !shop.open && input.takePress('KeyE')) {
+      if (counter) {
+        if (sim.police.stars > 0) hud.flash('“Not with the police after you.”');
+        else {
+          shop.show(arsenal.owned.length ? 'Back again. What do you need?' : 'Have a look around. Everything works.');
+          document.exitPointerLock();
+        }
+      } else if (!sim.driving && mission.talk()) { /* the text box opens on the phase change below */ }
       else if (sim.driving) getOut();
       else sim.enter(pedals);
     }
@@ -215,11 +261,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if ((mission.phase === 'won' || mission.phase === 'failed') && input.takePress('Enter')) mission.again();
     if (mission.phase !== shownPhase) {
       shownPhase = mission.phase;
+      if (mission.phase === 'won') {
+        arsenal.cash += REWARD;
+        sound.till();
+      }
       hud.setDialogue(mission.dialogue);
     }
     meetRing.visible = mission.phase === 'meet';
     dropRing.visible = mission.phase === 'drive';
     hud.setObjective(mission.objective);
+    if (!flying && !sim.driving && input.takePress('KeyR') && arsenal.reload()) sound.click(3);
     if (!flying && sim.driving && input.takePress('KeyR')) {
       if (car.ride.burning || car.ride.burnt) hud.flash('Too late to repair this one');
       else if (car.velocity.length() < STOPPED) car.setUpright();
@@ -233,25 +284,36 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
     const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
     const talk = mission.phase === 'meet' && mission.wait && !driving ? 'E  Talk to Dana' : '';
-    hud.setPrompt(flying ? '' : talk || door || (stuck ? 'R  Flip the car back' : ''));
+    hud.setPrompt(flying || shop.open ? '' : counter ? 'E  Buy guns' : talk || door || (stuck ? 'R  Flip the car back' : ''));
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
-    if (!flying && !driving) follow.turn(input);
+    follow.steady = follow.close > 0.5 ? 0.55 : 1;
+    if (!flying && !driving && !wheel.open && !shop.open) follow.turn(input);
     readControls();
 
     // Physics always advances in equal ticks, whatever the frame rate.
-    unspent += dt * feel.timeScale(dt);
+    unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : 1); // the world waits while one chooses
     while (unspent >= TICK) {
-      sim.tick(command, pedals);
+      sim.tick(command, pedals, trigger);
+      trigger.fresh = false;
+      if (sim.clicked) sound.click();
       mission.tick({
         playerX: player.feet.x, playerZ: player.feet.z, inCar: sim.driving, carX: car.position.x, carZ: car.position.z,
         carSpeed: car.speed, carBurning: car.ride.burning, stars: sim.police.stars,
       });
       if (sim.struckBy) feel.hit(4 + sim.struckBy.length() * 0.5);
       for (const spill of sim.spills) blood.splat(spill.at, spill.size);
-      for (const shot of sim.police.shots) {
+      for (const shot of sim.shots) {
+        const mine = !sim.police.shots.includes(shot);
         gunfire.fire(shot);
         effects.shot(shot, groundBelow(shot.from, 0.5));
-        sound.shot(shot.from, camera);
+        if (!shot.pellet) {
+          const deep = !mine ? 1 : { pistol: 1, smg: 0.85, shotgun: 2, rifle: 1.35 }[player.gun];
+          sound.shot(shot.from, camera, deep);
+          if (mine) {
+            follow.kick(0.006 * deep, (Math.random() - 0.5) * 0.006 * deep);
+            feel.hit(0.7 + deep * 0.5);
+          }
+        }
         if (shot.hit === 'player') {
           blood.splat(player.feet, 0.45);
           feel.hit(5);
@@ -335,8 +397,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
       }
       f.visible = true;
       drawPerson(f, who.body, blend, dt);
+      // Nobody stands in front of the lens. Between the camera and the player they can't be shot either.
+      if (sim.driving || flying) continue;
+      const near = Math.hypot(who.body.feet.x - camera.position.x, who.body.feet.z - camera.position.z);
+      const own = Math.hypot(player.feet.x - camera.position.x, player.feet.z - camera.position.z);
+      if (near < 0.8 || (follow.close > 0.3 && near < own - 0.2)) f.visible = false;
     }
     hud.setSpeed(sim.driving ? car.speed : null);
+    hud.setPocket(arsenal.cash, player.armed ? arsenal.rounds : null, arsenal.reloading > 0);
+    const spread = arsenal.held ? (SPECS[arsenal.held].stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12) : 0;
+    hud.setCrosshair(player.armed && !flying && !shop.open && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
     hud.setHealth(car.health, player.health);
     hud.setOut(player.posture === 'out' && !sim.driving);
     hud.setWanted(sim.police.stars, sim.police.wanted.searching);
@@ -356,7 +426,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
       fov = chase.fov;
     } else {
       // Pressed against a wall the camera ends up inside the head, so hide the body.
-      figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt) > 0.7;
+      figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt, trigger.aim) > 0.7;
+      fov -= 16 * follow.close;
     }
     if (!flying) {
       feel.apply(camera, dt);
@@ -366,7 +437,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    const marks = mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [];
+    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: '#6ddc7f' })), ...(mission.phase === 'meet' ? [{ ...MEET, color: '#f4c430' }] : mission.phase === 'drive' ? [{ ...DROP, color: '#4fc3f7' }] : [])];
     camera.getWorldDirection(middle);
     radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.police, marks, dt);
     bodies.length = 0;
@@ -393,7 +464,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         looks.set(look, (f = new Figure(look)));
         scene.add(f.root, f.shadow);
       }
-      if (lookOf === officerLook) f.draw();
+      if (lookOf === officerLook) f.draw('pistol');
       f.visible = true;
       f.root.position.copy(camera.position).addScaledVector(middle, 6).setY(0.2);
       f.root.traverse((o) => { o.visible = true; });

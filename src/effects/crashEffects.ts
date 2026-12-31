@@ -2,7 +2,7 @@ import { Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry,
 import type { Car, Impact } from '../vehicle/car';
 import type { Ride } from '../vehicle/ride';
 import { scorch } from '../vehicle/shapes';
-import type { Shot } from '../police/police';
+import type { Shot } from '../weapons/bullet';
 import type { Knock } from '../world/props';
 import { Random } from '../world/random';
 import { Debris } from './debris';
@@ -111,16 +111,16 @@ export class CrashEffects {
   }
 
   /** Smoke from the barrel, the shell falling out of it, and chips or sparks where the bullet ends. */
-  shot({ from, to, normal, hit }: Shot, ground: number): void {
+  shot({ from, to, normal, hit, pellet }: Shot, ground: number): void {
     const { rnd } = this;
     this.v.copy(to).sub(from).normalize();
     const way = this.v.clone();
-    for (let i = 0; i < 2; i++) this.puffs.emit(this.at.copy(from).addScaledVector(way, 0.15 + i * 0.2), {
+    for (let i = pellet ? 2 : 0; i < 2; i++) this.puffs.emit(this.at.copy(from).addScaledVector(way, 0.15 + i * 0.2), {
       velocity: this.v.copy(way).multiplyScalar(0.9 - i * 0.3).setY(0.35), ground, life: 0.5 + i * 0.25, drag: 3, lift: 0.5, size: 0.06, grow: 0.42, color: STEAM, alpha: 0.24,
     });
     this.spin.set(rnd.range(-20, 20), rnd.range(-20, 20), 0);
-    this.debris.throw(from, this.v.set(-way.z * 1.7, 1.9, way.x * 1.7), this.spin, 0.045, 0.016, 0.016, BRASS, ground, 6);
-    if (hit === 'player') {
+    if (!pellet) this.debris.throw(from, this.v.set(-way.z * 1.7, 1.9, way.x * 1.7), this.spin, 0.045, 0.016, 0.016, BRASS, ground, 6);
+    if (hit === 'player' || hit === 'person') {
       for (let i = 0; i < 9; i++) this.bit(to, way, STILL, 2.2, BLOOD, 0.035, ground, 5);
       return;
     }
