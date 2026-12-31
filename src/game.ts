@@ -30,6 +30,8 @@ const SEED = 1987;
 const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fill
 const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
+/** Metres from the camera within which other people are drawn as full rigs. Farther off they are the cheap figure. */
+const RIG_RANGE = 10;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
 const STOPPED = 3; // metres per second
 const SHADOW_EVERY = 3; // frames between shadow redraws while something is tumbling
@@ -63,7 +65,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const garage = new Garage(streetReflection(renderer));
   let figure: Figure | RiggedFigure = new Figure(FACING_WEST + Math.PI, PLAYER_LOOK);
   /** One drawn figure for each look, made when first needed and handed to whoever wears it. */
+  // Near people get the rigged body; far ones the cheap drawn figure. Each person keeps one of each per look.
   const looksOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure | RiggedFigure>());
+  const drawnOf = [...people.all, ...sim.crowd.all].map(() => new Map<object, Figure | RiggedFigure>());
   const trafficModel = new TrafficModel(traffic.cars, garage);
   const signalLights = new SignalLights(block.lampMesh, props.all, traffic.signals);
   const carModel = new CarModel(garage);
@@ -279,13 +283,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (!sim.driving) drawPerson(figure, player, blend, dt);
     figure.shadow.visible = !sim.driving;
     [...people.all, ...sim.crowd.all].forEach((p, i) => {
-      const looks = looksOf[i]!;
-      for (const f of looks.values()) f.root.visible = f.shadow.visible = false;
+      const rigs = looksOf[i]!;
+      const drawn = drawnOf[i]!;
+      for (const f of [...rigs.values(), ...drawn.values()]) f.root.visible = f.shadow.visible = false;
       if (!p.active) return;
       const look = strangerLook(p.face);
-      let f = looks.get(look);
+      const near = rig !== null && p.body.feet.distanceTo(camera.position) < RIG_RANGE;
+      const store = near ? rigs : drawn;
+      let f = store.get(look);
       if (!f) {
-        looks.set(look, (f = rig ? new RiggedFigure(rig, 0, look) : new Figure(0, look)));
+        store.set(look, (f = near && rig ? new RiggedFigure(rig, 0, look) : new Figure(0, look)));
         scene.add(f.root, f.shadow);
       }
       f.root.visible = f.shadow.visible = true;
