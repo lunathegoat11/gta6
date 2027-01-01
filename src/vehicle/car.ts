@@ -78,6 +78,8 @@ const PARKED: Pedals = { throttle: 0, steer: 0, handbrake: true };
 
 /** Physics side of a drivable car, stepped at a fixed rate. */
 export class Car {
+  /** How well any tire holds the road today: 1 when it is dry. */
+  static road = 1;
   readonly position = new Vector3();
   readonly rotation = new Quaternion();
   readonly previousPosition = new Vector3();
@@ -259,7 +261,7 @@ export class Car {
       // Mostly rear-wheel drive; some at the front keeps it easy to straighten out.
       this.vehicle.setWheelEngineForce(i, spinning ? 0 : engine * this.heft * (w.front ? 0.15 : 0.35) * hold);
       this.vehicle.setWheelBrake(i, (locked && !w.front ? T.handbrake : brake * (w.front ? 1.15 : 0.85)) * hold * this.heft);
-      this.vehicle.setWheelFrictionSlip(i, (w.front ? T.grip : T.rearGrip * hold) * grip);
+      this.vehicle.setWheelFrictionSlip(i, (w.front ? T.grip : T.rearGrip * hold) * grip * Car.road);
     });
     const slip = Math.abs(this.velocity.dot(this.left));
     if (this.driver && this.wheelsDown > 2) {

@@ -48,6 +48,13 @@ export class Sunlight {
     scene.add(near, near.target, city); // near first: its shadow is needed when city's turn comes
   }
 
+  /** The sun has moved on. */
+  stand(toward: Vector3): void {
+    this.toward.copy(toward);
+    this.city.position.copy(toward).multiplyScalar(210);
+    this.stale = true;
+  }
+
   /** Something solid moved for good: the city's shadows have to be drawn again. */
   refresh(): void {
     this.stale = true;

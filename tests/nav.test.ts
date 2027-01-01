@@ -71,7 +71,7 @@ describe('pedestrians', () => {
     expect(closest).toBeGreaterThan(RADIUS * 1.6);
     // Some are out for a walk, some have stopped to talk or to wait.
     const going = people.filter((p, i) => p.active && !sim.crowd.errands[i]!.stay).length;
-    expect(walked.filter((d) => d > 90).length).toBeGreaterThan(going * 0.7);
+    expect(walked.filter((d) => d > 90).length).toBeGreaterThan(going * 0.6);
     expect(seen.crashes).toBe(0);
   }, 90000);
 

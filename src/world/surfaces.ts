@@ -1,3 +1,4 @@
+import { CITY } from './cityShader';
 import { MeshStandardMaterial, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 
 type Shader = WebGLProgramParametersWithUniforms;
@@ -14,12 +15,27 @@ const WORLD = /* glsl */ `
   facing = abs(normalize(mat3(modelMatrix) * facing));
 `;
 
+/** Lights in the windows after dark, one window at a time. vMapUv counts tiles, each four windows wide. */
+const windows = (rows: string, x: string, y: string, share: string) => /* glsl */ `
+  vec2 at = vec2(vMapUv.x * 4.0, vMapUv.y * ${rows});
+  vec2 w = fract(at);
+  float n = cityDice(floor(at) + 17.3);
+  float glass = step(abs(w.x - 0.5), ${x}) * step(${y}, w.y) * step(w.y, 0.8);
+  vec3 tone = mix(vec3(1.0, 0.66, 0.32), vec3(0.72, 0.85, 1.0), step(0.82, fract(n * 7.7)));
+  totalEmissiveRadiance += tone * glass * step(n, ${share} * dark) * (0.25 + 0.6 * fract(n * 31.7)) * dark;`;
+const LIT = {
+  facade: windows('1.0', '0.17', '0.26', '0.44'),
+  stone: windows('4.0', '0.24', '0.16', '0.4'),
+  glass: windows('4.0', '0.42', '0.16', '0.5'),
+  shops: 'float low = step(fract(vMapUv.y), 0.72); float n = cityDice(floor(vMapUv * vec2(2.0, 1.0)) + 3.1); totalEmissiveRadiance += (diffuseColor.rgb * 1.3 + 0.03) * vec3(1.0, 0.78, 0.5) * low * step(n, 0.72) * dark;',
+} as const;
+
 /**
  * Lays a texture over the world itself, so many metres to a tile, whatever shape it is on. Bricks keep
  * their size on every building and their courses line up from one wall panel to the next.
  * from is the height at which the first row of tiles starts.
  */
-export function mapToWorld(material: MeshStandardMaterial, across: number, up = across, from = 0, vary = 0): MeshStandardMaterial {
+export function mapToWorld(material: MeshStandardMaterial, across: number, up = across, from = 0, vary = 0, night: keyof typeof LIT | null = null): MeshStandardMaterial {
   material.onBeforeCompile = (shader: Shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', /* glsl */ `
       #include <uv_vertex>
@@ -39,6 +55,18 @@ export function mapToWorld(material: MeshStandardMaterial, across: number, up = 
         vAoMapUv = tile;
       #endif
     `);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${CITY}`);
+    if (night) shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float dark = cityNight(); if (dark > 0.0) { ${LIT[night]} } }`);
+    // Roads and sidewalks: rain darkens them and stands in the hollows.
+    if (vary) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+      float wet = cityWet();
+      if (wet > 0.0) {
+        vec2 spot = vMapUv * ${across.toFixed(2)};
+        float deep = smoothstep(0.47, 0.56, cityNoise(spot * 0.21) * 0.62 + cityNoise(spot * 0.83) * 0.38 + wet * 0.16 - 0.08) * smoothstep(0.25, 0.8, wet);
+        diffuseColor.rgb *= mix(1.0, mix(0.58, 0.22, deep), wet);
+        roughnessFactor = mix(roughnessFactor, mix(0.36, 0.035, deep), wet);
+        normal = normalize(mix(normal, normalize(vNormal), deep * 0.96));
+      }`);
     // The same picture again, much larger and fainter, hides that it repeats.
     if (vary) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
       #include <map_fragment>
@@ -46,7 +74,7 @@ export function mapToWorld(material: MeshStandardMaterial, across: number, up = 
       diffuseColor.rgb *= 1.0 + (blotch - 2.0 * texture2D(map, vMapUv, 12.0).g) * ${vary.toFixed(2)};
     `);
   };
-  material.customProgramCacheKey = () => `world ${across} ${up} ${from} ${vary}`;
+  material.customProgramCacheKey = () => `world ${across} ${up} ${from} ${vary} ${night}`;
   return material;
 }
 
@@ -76,6 +104,7 @@ export function windowGlass(env: Texture, shop: boolean): MeshStandardMaterial {
         varying vec3 vSpot;
         varying vec3 vGaze;
         varying vec3 vRoom;
+        ${CITY}
         float dice(float n) { return fract(sin(dot(vRoom, vec3(12.99, 78.23, 37.72)) + n * 17.13) * 43758.54); }
         vec3 indoors() {
           const vec3 low = vec3(-1.5, 0.0, ${shop ? '-6.0' : '-3.6'});
@@ -102,7 +131,7 @@ export function windowGlass(env: Texture, shop: boolean): MeshStandardMaterial {
             if (at.y < 2.4 && at.y > 0.2) wall = tall < 0.08 ? vec3(0.5, 0.42, 0.33) : tall < 0.55 + n * 0.35 ? goods * vec3(0.95, 0.85, 0.72) : wall * 0.35;
           }
           return wall * vec3(1.0, 0.86, 0.66) * mix(0.55, 0.3, far) * (0.6 + 0.6 * dice(3.0));` : /* glsl */ `
-          float lit = step(0.72, dice(1.0));
+          float lit = step(0.72 - 0.22 * cityNight(), dice(1.0));
           vec3 wall = mix(vec3(0.5, 0.42, 0.33), vec3(0.42, 0.47, 0.5), dice(2.0));
           if (d == t.y) wall *= ray.y > 0.0 ? 1.25 : 0.4;
           if (d == t.z && abs(hit.x - (dice(5.0) - 0.5)) < 0.45 && hit.y < 2.1) wall *= 0.45; // a doorway

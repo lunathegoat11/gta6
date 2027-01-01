@@ -9,7 +9,7 @@ import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } 
 import type { SignalLamp, PropKind, PropPlan } from './props';
 import { CitySigns, screens } from './citySigns';
 import { buildNewYork, type Screen } from './newYork';
-import { RIVER } from './places';
+import { BRIDGE, RIVER } from './places';
 import { createSteam, createWater } from './water';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
@@ -97,6 +97,8 @@ export class BlockBuilder {
   /** Anything thin and straight, lying along x until turned. */
   cables = new ShapeBatch({ shape: () => new CylinderGeometry(0.5, 0.5, 1, 6).rotateZ(Math.PI / 2), material: 'plain' });
   solids: Solid[] = [];
+  /** Lamps, for when it gets dark. prop counts among the things that can be knocked over. */
+  glows: { x: number; y: number; z: number; bulb: number; size: number; prop?: number }[] = [];
   props: PropPlan[] = [];
   parked: ParkedPlan[] = [];
   /** Places one can go into. */
@@ -186,12 +188,26 @@ export class BlockBuilder {
         }
         this.block(cx, 0, z, 2 * end, tallest, ROW_DEPTH);
         if (Math.abs(j) <= 1) for (let x = -end + 6; x < end; x += 14) this.tree(cx + x, cz + side * (HALF_Z - 0.8));
+        for (const x of [-46.5, -18.5, 9.5, 37.5]) if (cx + x < BRIDGE.up - 4 || Math.abs(cz + side * HALF_Z - BRIDGE.z) > 12) this.streetLamp(cx + x, cz + side * (HALF_Z - 0.8), side > 0 ? 0 : Math.PI);
       }
     }
   }
 
+  /** A lamp at the curb that can be knocked over. yaw 0 reaches out toward +z. */
+  streetLamp(x: number, z: number, yaw: number, y = CURB): void {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    this.prop('lamp', x, y, z, () => {
+      this.loose.lamp.put(x, y, z, yaw);
+      this.post(x, y, z, 0.18, 7.5);
+      this.block(x + sin * 1.4, 7.4, z + cos * 1.4, 0.2 + Math.abs(sin) * 2.2, 0.2, 0.2 + Math.abs(cos) * 2.2, THIN);
+    });
+    this.glows.push({ x: x + sin * 2.66, y, z: z + cos * 2.66, bulb: y + 8.1, size: 15, prop: this.props.length - 1 });
+  }
+
+  /** A street tree. It stops cars like any other trunk. */
   tree(x: number, z: number): void {
     const { deco } = this;
+    this.post(x, CURB, z, 0.26, 4);
     this.paint.stand(x, CURB, z, 1.4, 0.03, 1.4, 0x3a2e24);
     const size = deco.range(0.85, 1.12);
     this.kit(deco.pick(['tree_a', 'tree_b', 'tree_c'])).put(x, CURB, z, deco.range(0, 6.28), new Color(1, 1, 1).multiplyScalar(deco.range(0.85, 1.1)), size, size, size);
@@ -568,17 +584,12 @@ export class BlockBuilder {
       const curb = side * (HALF_Z - 0.8);
       for (let x = -56; x <= 56; x += 28) {
         this.staves.stand(x, CURB, curb, 0.5, 0.03, 0.5, 0x2c3033); // base plate, left behind when it snaps
-        this.prop('lamp', x, CURB, curb, () => {
-          this.loose.lamp.put(x, CURB, curb, side > 0 ? 0 : Math.PI);
-          this.post(x, CURB, curb, 0.18, 7.5);
-          this.block(x, 7.4, curb + side * 1.4, 0.2, 0.2, 2.4, THIN);
-        });
+        this.streetLamp(x, curb, side > 0 ? 0 : Math.PI);
       }
       for (let x = -46; x <= 50; x += 12) {
         const height = rnd.range(3.8, 4.8);
         const crown = rnd.range(2.8, 3.8);
         this.tree(x, curb);
-        this.post(x, CURB, curb, 0.24, height);
         this.solids.push({
           shape: 'ball', x, y: height + 1, z: curb, w: crown * 0.95, h: crown, d: crown, layer: CAMERA_ONLY,
         });
@@ -715,5 +726,5 @@ export function createBlock(seed: number, look: Look) {
   // Props need to find the drawn copies that belong to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build(look)] as const));
   group.add(...[...looseMeshes.values()].flat());
-  return { group, solids: b.solids, props: b.props, parked: b.parked, shops: b.shops, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
+  return { group, solids: b.solids, glows: b.glows, props: b.props, parked: b.parked, shops: b.shops, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
 }

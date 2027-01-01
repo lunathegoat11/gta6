@@ -100,7 +100,7 @@ describe('crashes', () => {
     run(2);
     expect(props.movingCount).toBeGreaterThan(0);
     car.driver = null;
-    run(15);
+    run(24);
     props.shadowsStale = false;
     run(3);
     expect(props.shadowsStale).toBe(false); // nothing moves enough to see

@@ -1,6 +1,7 @@
 import { MathUtils, Vector3, type Camera } from 'three';
 import { settings } from '../core/settings';
 import { Random } from '../world/random';
+import { STATIONS, type StationId } from './radio';
 import { WEIGHTS, TEMPO, clubLoop, crashNoise, explosionNoise, rotorNoise, type Stereo, type Weight } from './noises';
 
 /** A sound that goes on and moves about: how loud it is follows from how far away it is. */
@@ -21,6 +22,14 @@ export class Sound {
   private music: { gain: GainNode; pan: StereoPannerNode; wall: BiquadFilterNode; since: number };
   private engine: Voice;
   private tires: Voice;
+  private rain: { gain: GainNode; roof: BiquadFilterNode };
+  private horn: Voice;
+  private radioGain: GainNode;
+  private radioMuffle: BiquadFilterNode;
+  private songs = new Map<StationId, AudioBuffer>();
+  private playing: { id: StationId; source: AudioBufferSourceNode } | null = null;
+  /** Which station is on; the last one is silence. */
+  station = 0;
   private muted = false;
   private time = 0;
   private right = new Vector3();
@@ -101,6 +110,26 @@ export class Sound {
     for (let i = 0; i < SIRENS; i++) this.sirens.push(this.voice(['sawtooth', 'square'], [1, 1.007], 1500, 1.1));
     this.engine = this.voice(['sawtooth', 'square', 'sawtooth'], [1, 0.5, 1.51], 420, 0.8);
     this.tires = this.voice([], [], 1700, 3, true);
+    this.horn = this.voice(['square', 'sawtooth'], [1, 1.26], 1900, 0.9);
+    for (const p of this.horn.pitch) p.value = 392;
+    {
+      const wash = this.hiss();
+      const high = ctx.createBiquadFilter();
+      high.type = 'highpass';
+      high.frequency.value = 480;
+      const roof = ctx.createBiquadFilter();
+      roof.frequency.value = 7000;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      wash.connect(high).connect(roof).connect(gain).connect(master);
+      this.rain = { gain, roof };
+    }
+    this.radioGain = ctx.createGain();
+    this.radioGain.gain.value = 0;
+    this.radioMuffle = ctx.createBiquadFilter();
+    this.radioMuffle.frequency.value = 15000;
+    this.radioMuffle.connect(this.radioGain).connect(master);
+    if (typeof Worker !== 'undefined' && ctx instanceof AudioContext) this.compose();
   }
 
   private hiss(): AudioBufferSourceNode {
@@ -136,6 +165,76 @@ export class Sound {
     return { gain, pan, pitch, filter };
   }
 
+  /** Has the songs written, one after the other. */
+  private compose(): void {
+    const { ctx } = this;
+    const worker = new Worker(new URL('./radioWorker.ts', import.meta.url), { type: 'module' });
+    const left = STATIONS.map((s) => s.id);
+    const next = () => {
+      const id = left.shift();
+      if (id) worker.postMessage({ id, rate: ctx.sampleRate });
+      else worker.terminate();
+    };
+    worker.onmessage = ({ data }: MessageEvent<{ id: StationId; left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> }>) => {
+      const b = ctx.createBuffer(2, data.left.length, ctx.sampleRate);
+      b.copyToChannel(data.left, 0);
+      b.copyToChannel(data.right, 1);
+      this.songs.set(data.id, b);
+      next();
+    };
+    worker.onerror = () => worker.terminate(); // a quiet drive, then
+    next();
+  }
+
+  /** The next station. Returns its name and what it plays. */
+  tune(by = 1): { name: string; plays: string } {
+    this.station = (this.station + by + STATIONS.length + 1) % (STATIONS.length + 1);
+    return STATIONS[this.station] ?? { name: 'Radio off', plays: '' };
+  }
+
+  /** In the car with the engine on, or not. */
+  private radio(on: boolean): void {
+    const now = this.ctx.currentTime;
+    const wanted = STATIONS[this.station];
+    const song = wanted && this.songs.get(wanted.id);
+    if (this.playing && this.playing.id !== wanted?.id) {
+      this.playing.source.stop();
+      this.playing = null;
+    }
+    if (on && song && !this.playing) {
+      const source = this.ctx.createBufferSource();
+      source.buffer = song;
+      source.loop = true;
+      source.connect(this.radioMuffle);
+      // As if it had been on all along.
+      source.start(0, (now + this.station * 17) % song.duration);
+      this.playing = { id: wanted.id, source };
+    }
+    this.radioGain.gain.setTargetAtTime(on && song ? 0.34 * settings.music : 0, now, 0.15);
+    if (!on && this.playing && this.radioGain.gain.value < 0.004) {
+      this.playing.source.stop();
+      this.playing = null;
+    }
+  }
+
+  /** The weather: how hard it rains, 0 to 1, and how much of a roof there is overhead. */
+  weather(rain: number, covered: number): void {
+    const now = this.ctx.currentTime;
+    this.rain.gain.gain.setTargetAtTime(rain * (0.17 - covered * 0.07), now, 0.4);
+    this.rain.roof.frequency.setTargetAtTime(7200 - covered * 6300, now, 0.3);
+  }
+
+  thunder(): void {
+    const near = this.rnd.range(0.35, 1);
+    this.burst(0, 0.5 + near, 1600 * near, 70, 0.5 * near, 0.3);
+    for (let i = 0; i < 5; i++) this.burst(0.15 + i * this.rnd.range(0.22, 0.5), 1.6, 260, 45, 0.5 * near * (1 - i * 0.14), this.rnd.range(-0.6, 0.6));
+    this.thump(0, 70, 28, 1.6, 0.6 * near);
+  }
+
+  honk(on: boolean): void {
+    this.horn.gain.gain.setTargetAtTime(on ? 0.15 : 0, this.ctx.currentTime, 0.015);
+  }
+
   /** Which beat of the club's music is playing, counted from the start. */
   get beat(): number {
     return ((this.ctx.currentTime - this.music.since) * TEMPO) / 60;
@@ -146,7 +245,7 @@ export class Sound {
     const now = this.ctx.currentTime;
     const { loud, side, far } = this.place(door, camera, 9);
     const { gain, pan, wall } = this.music;
-    gain.gain.setTargetAtTime(MathUtils.lerp(far < 70 ? 0.42 * loud : 0, 0.62, inside), now, 0.12);
+    gain.gain.setTargetAtTime(MathUtils.lerp(far < 70 ? 0.42 * loud : 0, 0.62, inside) * settings.music * 1.25, now, 0.12);
     pan.pan.setTargetAtTime(side * (1 - inside) * 0.8, now, 0.12);
     wall.frequency.setTargetAtTime(MathUtils.lerp(150 + 500 * loud, 17000, inside ** 2), now, 0.12);
   }
@@ -229,6 +328,7 @@ export class Sound {
       r.air.frequency.setTargetAtTime(Math.max(260, 5200 / (1 + (far / 70) ** 2)), now, 0.15);
     });
     const { engine, tires } = this;
+    this.radio(car !== null);
     if (car) {
       // Four gears: the note climbs, drops and climbs again.
       const speed = Math.abs(car.speed);

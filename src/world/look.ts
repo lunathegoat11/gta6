@@ -70,6 +70,12 @@ function towerWall(stone: string, glass: string, share: number): Texture {
   return map;
 }
 
+/** Keeps snow off a material. */
+export function dry<T extends Material>(m: T): T {
+  m.defines = { ...m.defines, NO_SNOW: '' };
+  return m;
+}
+
 /** heading is where the sun should stand, as an angle from +x toward +z. */
 export async function loadLook(renderer: WebGLRenderer, heading: number): Promise<Look> {
   const textures = new TextureLoader();
@@ -158,18 +164,21 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
       library.set(`${brick}_${shape}`, library.get(`wall_${shape}`)!.map((p) => (p.material.name === 'ct_wall' ? { ...p, material: wall } : p)));
     }
     const map = walls[i * 2 + 1] as Texture;
-    own[`facade_${brick}`] = mapToWorld(new MeshStandardMaterial({ map, roughness: 0.8 }), TILE, FLOOR, SHOP);
+    own[`facade_${brick}`] = mapToWorld(new MeshStandardMaterial({ map, roughness: 0.8 }), TILE, FLOOR, SHOP, 0, 'facade');
   });
   // Towers far away: rows of windows between stone piers, or sheets of glass.
-  own['tower_stone'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#b3a58f', '#39424b', 0.5), roughness: 0.85, envMap: light, envMapIntensity: 0.7 }), 14, 14.4);
-  own['tower_blue'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#4b5b69', '#8fa9bd', 0.84), roughness: 0.25, metalness: 0.4, envMap: light, envMapIntensity: 1 }), 14, 14.4);
+  own['tower_stone'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#b3a58f', '#39424b', 0.5), roughness: 0.85, envMap: light, envMapIntensity: 0.7 }), 14, 14.4, 0, 0, 'stone');
+  own['tower_blue'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#4b5b69', '#8fa9bd', 0.84), roughness: 0.25, metalness: 0.4, envMap: light, envMapIntensity: 1 }), 14, 14.4, 0, 0, 'glass');
   for (const [name, like] of [['ny_tower_lime', 'tower_stone'], ['ny_tower_glass', 'tower_blue']] as const) {
     for (const parts of library.values()) for (const p of parts) if (p.material.name === name) p.material = own[like]!;
   }
-  own['facade_shops'] = mapToWorld(new MeshStandardMaterial({ map: shops, roughness: 0.5 }), TILE, 4.4, 0.16);
+  own['facade_shops'] = mapToWorld(new MeshStandardMaterial({ map: shops, roughness: 0.5 }), TILE, 4.4, 0.16, 0, 'shops');
   own['asphalt'] = mapToWorld(asphalt, 3, 3, 0, 0.9);
   own['pavement'] = mapToWorld(pavement, 1.8, 1.8, 0, 0.6);
   own['stone'] = mapToWorld(stone, 3, 3, 0, 1);
+  // Indoors it never snows.
+  for (const m of [own['ct_leaves'], own['indoor'], own['clear'], own['shop'], own['window']]) dry(m!);
+  for (const parts of library.values()) for (const p of parts) if (/^(sh|gn|hl)_/.test(p.material.name)) dry(p.material);
   return {
     sky, light, turn, sun, time,
     parts(name) {

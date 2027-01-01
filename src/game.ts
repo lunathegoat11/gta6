@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { OctahedronGeometry, MathUtils, PointLight,
-  ACESFilmicToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
+  CustomToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { CrashFeel } from './core/crashFeel';
@@ -52,7 +52,7 @@ import { Simulation } from './simulation';
 import { SignalLights } from './traffic/signalLights';
 import { TrafficModel } from './traffic/trafficModel';
 import { addHud } from './ui/hud';
-import { RIDE, type Pedals } from './vehicle/car';
+import { Car, RIDE, type Pedals } from './vehicle/car';
 import { NAMES, Ride, SIZES } from './vehicle/ride';
 import { Garage } from './vehicle/carBody';
 import { CarModel } from './vehicle/carModel';
@@ -62,6 +62,10 @@ import { loadLook } from './world/look';
 import { IRREDEEMABLE } from './player/reputation';
 import { SOLID, THIN } from './world/solids';
 import { Sunlight } from './world/sunlight';
+import { Climate, WEATHER_NAMES } from './world/climate';
+import { teachMaterials } from './world/cityShader';
+import { NightLights } from './effects/nightLights';
+import { Random } from './world/random';
 
 const SEED = 1987;
 const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fill
@@ -77,7 +81,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
 
-  renderer.toneMapping = ACESFilmicToneMapping;
+  teachMaterials();
+  renderer.toneMapping = CustomToneMapping;
   renderer.toneMappingExposure = 0.72;
 
   loadSettings();
@@ -85,12 +90,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const [look] = await Promise.all([loadLook(renderer, SUN), loadBodies(renderer)]);
   showProgress(0.6);
   const scene = new Scene();
-  scene.background = look.sky;
   scene.environment = look.light;
-  scene.backgroundRotation.copy(look.turn);
   scene.environmentRotation.copy(look.turn);
   scene.environmentIntensity = 1.9;
-  scene.backgroundIntensity = 1.5;
   scene.fog = new Fog(new Color(0xc3cfdc), 130, 1500);
 
   const sun = new Sunlight(scene, look.sun);
@@ -116,6 +118,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const carModel = new CarModel(garage);
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
+  const climate = new Climate(scene, renderer, sun, new Random(Date.now() & 0xffff), sim.shops.map(({ plan: { door, inside } }) => [door.x, (inside.back + inside.front) / 2, inside.half, (inside.front - inside.back) / 2] as const).map((r) => [...r]));
+  const nightLights = new NightLights(block.glows.map((g) => ({ ...g, prop: g.prop === undefined ? undefined : props.all[g.prop] })), traffic.cars);
+  scene.add(climate.group, nightLights.group);
   const looseParts = new LooseParts();
   const feel = new CrashFeel();
   const club = sim.shops.find((s) => s.plan.kind === 'club')!.plan;
@@ -352,6 +357,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (inBed) {
       inBed = false;
       const { cash, news } = living.sleep(arsenal.cash);
+      climate.skipTo(8);
       arsenal.cash = cash;
       player.health = 1;
       player.wounds.length = 0;
@@ -371,7 +377,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   };
 
   const here = () => (sim.driving ? car.position : player.feet);
-  const clockText = () => '9:41';
+  const clockText = () => climate.clock;
   const SHOPS = { guns: ['gun', '#7be495', 'Gun shop'], clothes: ['shirt', '#62b6ff', 'Clothes'], market: ['cart', '#ffc65c', 'Corner store'], club: ['drink', '#ff8fd0', 'Club and bar'] } as const;
   /** Everything that has a mark on the map. */
   const blips = (): Blip[] => {
@@ -809,6 +815,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
     look.time.value += dt;
+    climate.update(camera, dt * vigor.pace);
+    hud.setClock(climate.clock, WEATHER_NAMES[climate.weather]);
+    Car.road = climate.grip;
+    for (const _ of climate.thunder) sound.thunder();
+    sound.weather(Math.max(climate.mix.rain, 0), sim.driving || sim.shops.some(({ plan: { door, inside: r } }) => Math.abs(camera.position.x - door.x) < r.half && camera.position.z > r.back && camera.position.z < r.front) ? 1 : 0);
+    if (sim.driving && !flying && !phone.open && input.takePress('KeyV')) {
+      const { name, plays } = sound.tune();
+      hud.notify('Radio', plays ? `${name}. ${plays}` : name);
+    }
+    sound.honk(sim.driving && !flying && !phone.open && !mission.talk && input.down('KeyQ'));
     gunfire.update(dt);
     lightBars.update((c) => sim.police.stars > 0 && c.ride.occupant !== 'stranger' && sim.police.cars.includes(c), blend, camera, dt);
     const sirens = sim.police.stars > 0 ? sim.police.patrols.filter((p) => p.crew > 0 && p.car.state === 'chasing').map((p) => p.car.position) : [];
@@ -856,6 +872,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     garage.fallen((piece) => looseParts.add(piece));
     looseParts.update(dt, groundBelow);
     garage.sweep();
+    nightLights.update(Math.max(MathUtils.smoothstep(climate.night, 0.25, 0.7), climate.mix.fog * 0.45, climate.mix.rain * 0.4), car, carAt, carTurn, blend, camera, dt);
     middle.set(0, -0.1, 0).applyQuaternion(carTurn).add(carAt);
     effects.burn(car.ride, nose.set(0, 0.25, car.halfLength - 0.7).applyQuaternion(carTurn).add(carAt), middle, car.velocity, road, camera.position, dt);
     for (const c of traffic.cars) {
@@ -986,7 +1003,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, Sound, life: { work, living }, hud, pause, phone, stats, settings, vigor } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, climate, Sound, life: { work, living }, hud, pause, phone, stats, settings, vigor } });
 
   const kept = readSave();
   if (kept) {

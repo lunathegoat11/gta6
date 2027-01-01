@@ -2,6 +2,7 @@ import { DoubleSide, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Qu
 } from 'three';
 import { bodyworkFor, driverShape, type Bodywork } from './bodywork';
 import { Dents } from './dents';
+import { dry } from '../world/look';
 import { crackedGlass } from './shapes';
 import { SIZES } from './ride';
 import type { Fallen } from '../effects/looseParts';
@@ -31,7 +32,8 @@ class Finish {
     this.cracked = new MeshStandardMaterial({
       map: typeof document === 'undefined' ? null : crackedGlass(), roughness: 0.25, metalness: 0, envMap: env, envMapIntensity: 0.7, transparent: true, depthWrite: false,
     });
-    this.trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, envMap: env, envMapIntensity: 0.8 });
+    this.trim = dry(new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, envMap: env, envMapIntensity: 0.8 }));
+    for (const m of [this.glass, this.cracked, this.cloth, this.charred, this.sooty]) dry(m);
   }
 
   paint(color: number): MeshPhysicalMaterial {
@@ -41,7 +43,7 @@ class Finish {
       m = new MeshPhysicalMaterial({
         color, vertexColors: true, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.06, envMap: this.env, envMapIntensity: 1,
       });
-      this.paints.set(color, m);
+      this.paints.set(color, dry(m));
     }
     return m;
   }

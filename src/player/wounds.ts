@@ -1,3 +1,4 @@
+import { dry } from '../world/look';
 import { Color, DoubleSide, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import type { Body } from './bodies';
 
@@ -75,7 +76,7 @@ export function clothes(body?: Body, seated = false, stage?: { jacket: number; g
   /** Jacket, pants and shoes: a color, and how much of it. */
   const dyes = Array.from({ length: 3 }, () => new Vector4());
   const material = body
-    ? new MeshStandardMaterial({ map: body.map, normalMap: body.normalMap, roughness: 0.74, alphaTest: 0.42, side: DoubleSide, envMapIntensity: 0.75 })
+    ? dry(new MeshStandardMaterial({ map: body.map, normalMap: body.normalMap, roughness: 0.74, alphaTest: 0.42, side: DoubleSide, envMapIntensity: 0.75 }))
     : new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uStains'] = { value: stains };

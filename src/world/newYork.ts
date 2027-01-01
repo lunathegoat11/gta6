@@ -51,6 +51,7 @@ function highway(b: BlockBuilder): void {
   }
   for (const z of [-180, -130, -70, -15, 65, 130, 180]) {
     b.kit('highlamp').put(HIGHWAY.x, 0.8, z);
+    for (const s of [-1, 1]) b.glows.push({ x: HIGHWAY.x + s * 3, y: 0, z, bulb: 11, size: 30 });
   }
   for (const [x, z, yaw, sign] of [
     [237.4, -60, 0, 'fdrS'], [237.4, 150, Math.PI, 'exit'], [254.4, 60, 0, 'fdrN'], [254.4, -150, 0, 'exit'],
@@ -87,7 +88,6 @@ function waterfront(b: BlockBuilder, rnd: Random): void {
     for (let p = a + 9; p < c - 4; p += 19) {
       if (Math.abs(p - BRIDGE.z) < 13) continue;
       b.tree(from + 2.2, p);
-      b.post(from + 2.2, CURB, p, 0.4, 3);
       b.kit('bench').put(west - 2, CURB, p + 8, EAST);
       b.block(west - 2, CURB, p + 8, 0.6, 0.9, 1.8);
     }
@@ -122,6 +122,7 @@ function waterfront(b: BlockBuilder, rnd: Random): void {
   b.city.add('pier', 261.8, 6.7, PIER.z, 8.2, WEST);
   for (let x = 274; x < PIER.end; x += 14) {
     b.kit('highlamp').put(x, 0, PIER.z - PIER.half + 0.6, EAST, 0xffffff, 0.8, 0.7, 0.8);
+    b.glows.push({ x, y: 0.02, z: PIER.z, bulb: 7.4, size: 18 });
   }
   // Boats at rest.
   for (const [x, z, yaw, size] of [[300, 150, 0.2, 1], [352, -96, 1.5, 1.5], [330, 196, 1.2, 1.2]] as const) boat(b, x, z, yaw, size, rnd);
@@ -286,6 +287,7 @@ function brooklyn(b: BlockBuilder, rnd: Random): void {
       // The sides toward the bridge stay low, so that it can be seen from the street.
       row(b, rnd, west + 4.5, east - 4.5, z + s * (deep / 2 - 4.5), s, 20, [2, Math.abs(z - BRIDGE.z) < 50 ? 4 : 7]);
       for (let x = west + 10; x < east - 4; x += 17) b.tree(x, z + s * (deep / 2 - 0.9));
+      for (let x = west + 18.5; x < east - 4; x += 34) b.streetLamp(x, z + s * (deep / 2 - 0.9), s > 0 ? 0 : Math.PI);
     }
   }
   // The far side of the loop, and the city going on behind it.
@@ -303,7 +305,6 @@ function brooklyn(b: BlockBuilder, rnd: Random): void {
   b.staves.stand(loop - 1, 0, BRIDGE.z, 6.4, 0.26, 6.4, 0x2f4a22);
   b.solids.push({ shape: 'cylinder', x: loop - 1, y: 0.13, z: BRIDGE.z, w: 7, h: 0.26, d: 7, layer: 1 });
   b.tree(loop - 1, BRIDGE.z);
-  b.post(loop - 1, 0, BRIDGE.z, 0.5, 4);
   // Along the water: rail, benches, and the best view in the city.
   for (const h of [0.55, 1.05]) b.boxes.stand(RIVER.east + 0.4, h, 0, 0.07, 0.06, 480, RAIL);
   b.block(RIVER.east + 0.4, 0, 0, 0.12, 1.2, 480, THIN);
