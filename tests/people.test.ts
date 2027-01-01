@@ -17,7 +17,7 @@ async function meeting(face: number, away = 1.1) {
   scene.run(0.3); // the player's feet touch the ground
   const other = sim.crowd.all[0]!;
   // They have stopped at a shop window.
-  for (const errand of sim.crowd.errands) Object.assign(errand, { pause: 99, lane: SPOT.z });
+  for (const errand of sim.crowd.errands) Object.assign(errand, { pause: 99, lane: SPOT.z, stay: null, ring: undefined });
   other.appear(face, SPOT.clone().setX(SPOT.x + away));
   player.heading = Math.PI / 2;
   const seen = new Set<State>();
@@ -35,13 +35,16 @@ describe('people', () => {
     let all = 0;
     let closest = Infinity;
     run(60, () => sim.crowd.all.forEach((p, i) => {
+      if (!p.active) return;
       all++;
       if (p.state === 'walk') calm++;
       far[i] = Math.max(far[i]!, p.body.feet.distanceTo(from[i]!));
-      for (const o of sim.crowd.all) if (o !== p) closest = Math.min(closest, gap(p, o.body.feet));
+      for (const o of sim.crowd.all) if (o !== p && o.active) closest = Math.min(closest, gap(p, o.body.feet));
     }));
     expect(calm / all).toBeGreaterThan(0.95);
-    expect(far.filter((d) => d > 12).length).toBeGreaterThan(sim.crowd.all.length * 0.85);
+    const going = sim.crowd.all.filter((p, i) => p.active && !sim.crowd.errands[i]!.stay).length;
+    expect(going).toBeGreaterThan(10);
+    expect(far.filter((d) => d > 12).length).toBeGreaterThan(going * 0.85);
     expect(closest).toBeGreaterThan(RADIUS * 1.5); // nobody walks through anybody
     expect(seen.crashes).toBe(0);
     expect(sim.police.stars).toBe(0);

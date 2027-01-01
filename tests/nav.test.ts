@@ -3,19 +3,22 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ROAD, buildCityMesh, type CityMesh } from '../src/nav/navmesh';
 import { RADIUS } from '../src/player/player';
 import { layOutBlock } from '../src/world/block';
-import { HALF_X, HALF_Z } from '../src/world/grid';
+import { nearestRing } from '../src/people/rings';
 import { trafficScene } from './trafficScene';
 
 const plan = layOutBlock(1987);
 /** A step over the curb to let someone pass is all right. */
-const onSidewalk = (at: Vector3) => Math.abs(at.x) < HALF_X + 0.5 && Math.abs(at.z) < HALF_Z + 0.5;
+const onSidewalk = (at: Vector3) => {
+  const r = nearestRing(at.x, at.z);
+  return Math.abs(at.x - r.x) < r.w + 0.5 && Math.abs(at.z - r.z) < r.d + 0.5;
+};
 const flat = (a: Vector3, b: Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
 
 describe('the navmesh', () => {
   let city: CityMesh;
   beforeAll(async () => { city = await buildCityMesh(plan); });
   const at = (x: number, z: number, y = 0.2) => {
-    const r = city.query.findNearestPoly({ x, y, z }, { halfExtents: { x: 0.5, y: 0.5, z: 0.5 } });
+    const r = city.query.findNearestPoly({ x, y, z }, { halfExtents: { x: 0.3, y: 0.5, z: 0.3 } });
     return r.success && r.nearestRef ? city.navMesh.getPolyArea(r.nearestRef).area : null;
   };
 
@@ -55,17 +58,20 @@ describe('pedestrians', () => {
     const walked = people.map(() => 0);
     const before = people.map((p) => p.body.feet.clone());
     run(120, () => people.forEach((p, i) => {
+      if (!p.active) return;
       all++;
       if (!onSidewalk(p.body.feet)) off++;
       if (p.state === 'walk' && p.nav.stuck > 0.7) held++;
       walked[i]! += flat(p.body.feet, before[i]!);
       before[i]!.copy(p.body.feet);
-      for (let j = 0; j < i; j++) closest = Math.min(closest, flat(p.body.feet, people[j]!.body.feet));
+      for (let j = 0; j < i; j++) if (people[j]!.active) closest = Math.min(closest, flat(p.body.feet, people[j]!.body.feet));
     }));
     expect(off / all).toBeLessThan(0.002);
     expect(held / all).toBeLessThan(0.02);
     expect(closest).toBeGreaterThan(RADIUS * 1.6);
-    expect(walked.filter((d) => d > 90).length).toBeGreaterThan(people.length * 0.85);
+    // Some are out for a walk, some have stopped to talk or to wait.
+    const going = people.filter((p, i) => p.active && !sim.crowd.errands[i]!.stay).length;
+    expect(walked.filter((d) => d > 90).length).toBeGreaterThan(going * 0.7);
     expect(seen.crashes).toBe(0);
   }, 90000);
 

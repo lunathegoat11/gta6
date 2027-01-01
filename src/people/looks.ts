@@ -47,6 +47,9 @@ const STRANGERS: Look[] = [
   person('Female_Adult_12', 0x202226, 0x6d2f8a, 0xe3bd9f, 0x2c3a4a, 0x5a2a1c, 0x17181b, 0.95, 'long'),
 ];
 
+/** How many different strangers there are. */
+export const KINDS = STRANGERS.length;
+
 const officer = (body: string, skin: number, hair: number, tall: number, extra: 'long' | null = null): Look =>
   ({ ...person(body, 0x141d33, 0x0b1020, skin, 0x10131c, hair, 0x0a0a0b, tall, extra), uniform: true });
 

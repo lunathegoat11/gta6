@@ -7,7 +7,7 @@ import type { CityMesh } from './nav/navmesh';
 import { Walkers, type Walker } from './nav/walkers';
 import { towards } from './world/ways';
 import { Crowd } from './people/crowd';
-import { DANA, GANG, FARES } from './people/looks';
+import { DANA, GANG, FARES, KINDS } from './people/looks';
 import { People } from './people/people';
 import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
@@ -36,7 +36,7 @@ const BLAST = 11; // metres an explosion reaches
 const FIST = 0.19; // health a punch costs
 const STRANGER_FIST = 0.1; // and one the player takes
 const WITNESS = 22; // metres from which someone sees a punch and calls it in
-const CROWD = 16;
+const CROWD = 36; // people on the street at once
 const CLERK_FACE = 48; // a sturdy fellow who doesn't scare easily
 const EARSHOT = 55; // metres from which someone hears a gun and calls it in
 const HOME = new Vector3(MEET.x, 0.2, MEET.z + 0.35);
@@ -90,6 +90,8 @@ export class Simulation {
   private gangAim = [0, 0, 0];
   /** The crowd that guides everyone on foot. */
   readonly walkers: Walkers;
+  /** Where people can walk, as far as it is known yet. */
+  readonly nav: CityMesh;
   /** Those it doesn't guide, but has to lead people around. */
   private others: { walker: Walker; there: () => boolean }[];
   readonly shops: Shop[];
@@ -134,8 +136,9 @@ export class Simulation {
     this.car = new Car(world, place.car.x, place.car.z, place.car.heading);
     this.own = this.car.ride;
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
+    this.nav = nav;
     const walkers = (this.walkers = new Walkers(nav));
-    this.crowd = new Crowd(world, walkers, CROWD, new Random(4242), this.player.feet);
+    this.crowd = new Crowd(world, walkers, CROWD, new Random(4242), this.player.feet, (at) => nav.knows(at), KINDS);
     this.people = new People(world, this.traffic, walkers, this.crowd);
     this.gang = [0, 1, 2].map(() => new Person(world, walkers));
     this.dana = new Person(world, walkers);

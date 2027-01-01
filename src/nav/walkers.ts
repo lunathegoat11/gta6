@@ -2,9 +2,10 @@ import { Crowd, type CrowdAgent, type NavMeshQuery } from 'recast-navigation';
 import { Vector3 } from 'three';
 import { TICK } from '../core/physics';
 import { RADIUS, type Player } from '../player/player';
-import { EDGE_X, EDGE_Z, roadCosts, type CityMesh } from './navmesh';
+import { LIMITS } from '../world/places';
+import { roadCosts, type CityMesh } from './navmesh';
 
-const MOST = 96;
+const MOST = 128;
 const STROLLING = 0; // filters of the crowd: stay on the sidewalk, or run wherever it helps
 const FLEEING = 1;
 const WAYS = 10; // directions looked at for a way to run
@@ -57,8 +58,8 @@ export class Walkers {
     let most = -Infinity;
     for (let i = 0; i < WAYS; i++) {
       const angle = away + (i / WAYS) * Math.PI * 2;
-      const x = Math.max(1 - EDGE_X, Math.min(EDGE_X - 1, from.x + Math.sin(angle) * SAFE));
-      const z = Math.max(1 - EDGE_Z, Math.min(EDGE_Z - 1, from.z + Math.cos(angle) * SAFE));
+      const x = Math.max(LIMITS.west + 2, Math.min(LIMITS.east - 2, from.x + Math.sin(angle) * SAFE));
+      const z = Math.max(LIMITS.north + 2, Math.min(LIMITS.south - 2, from.z + Math.cos(angle) * SAFE));
       const goal = this.ground({ x, y: from.y, z }, 7);
       if (!goal) continue;
       const { success, path } = this.query.computePath(from, goal, { filter });

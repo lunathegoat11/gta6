@@ -12,6 +12,7 @@ import { Work } from './life/work';
 import { DROP, Mission } from './mission/mission';
 import { CrowdHelper, NavMeshHelper } from '@recast-navigation/three';
 import { buildCityMesh } from './nav/navmesh';
+import { streamCity } from './nav/stream';
 import { Stage } from './mission/stage';
 import { GARAGE, MEET, VINCENT } from './mission/story';
 import { Drink } from './player/drink';
@@ -91,6 +92,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const [world, nav] = await Promise.all([createWorld(block.solids), buildCityMesh(block)]);
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { nav, meshes: block.looseMeshes });
   const { props, player, car, traffic, people, arsenal } = sim;
+  const walkable = streamCity(nav, block);
   for (const gun of GUNS) armory.set(gun, single(look, `gun_${gun}`));
   const pictures = photograph(renderer, look);
   const garage = new Garage(look.light);
@@ -663,7 +665,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
     signalLights.update();
     traffic.tidy(camera, dt);
     people.tidy(camera);
-    sim.crowd.tidy(camera, sim.driving ? car.position : player.feet);
+    ground.copy(sim.driving ? car.position : player.feet);
+    walkable(ground.x, ground.z);
+    sim.crowd.tidy(camera, ground, dt);
     ground.copy(sim.driving ? carAt : player.feet);
     const floor = groundBelow(ground, 0.4);
     copters.forEach((view, i) => {

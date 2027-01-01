@@ -4,9 +4,10 @@ import { MOST, woundAt, type Wound } from './wounds';
 import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
 import { PLAYER, SOLID, THIN, TRAFFIC, VEHICLE } from '../world/solids';
+import { RADIUS } from './size';
 import { LYING, Tumble } from './tumble';
 
-export const RADIUS = 0.3;
+export { RADIUS };
 export const HEIGHT = 1.78;
 export const WALK_SPEED = 2.2; // a brisk walk; the walk clip itself covers 1.8
 export const RUN_SPEED = 5.8;

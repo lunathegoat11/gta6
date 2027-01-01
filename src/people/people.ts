@@ -16,7 +16,7 @@ export class People {
 
   constructor(private world: RAPIER.World, private traffic: Traffic, walkers: Walkers, private crowd: Crowd, size = 6) {
     this.all = Array.from({ length: size }, () => new Person(world, walkers));
-    this.errands = this.all.map((_, i) => ({ way: i % 2 ? 1 : -1, lane: 25, pace: 0.7, pause: 0, goal: null }));
+    this.errands = this.all.map((_, i) => ({ way: i % 2 ? 1 : -1, lane: 25, pace: 0.7, pause: 0, goal: null, ring: null }));
   }
 
   /** The driver leaves the car. pulled means someone threw them out. False if there is no way out. */
