@@ -91,6 +91,8 @@ export class Simulation {
   readonly shops: Shop[];
   /** Money taken at gunpoint this tick. */
   loot = 0;
+  /** Bodies that hit the ground or a car this tick, 0 to 1. */
+  readonly falls: { at: Vector3; hard: number }[] = [];
   /** Where something fell into the river this tick, and how big a splash it makes. */
   readonly splashes: { at: Vector3; size: number }[] = [];
   /** The player went into the river and hasn't come back yet. */
@@ -278,7 +280,7 @@ export class Simulation {
     this.blasts.length = 0;
     this.spills.length = this.gore.length = 0;
     this.loot = 0;
-    this.splashes.length = 0;
+    this.splashes.length = this.falls.length = 0;
     this.unknown = Math.max(0, this.unknown - TICK);
     this.reputation.tick();
     this.struckBy = null;
@@ -681,6 +683,7 @@ export class Simulation {
       if (hit && officers.some((o) => o.body === hit)) {
         this.land(player, hit);
         const push = hit.feet.clone().sub(player.feet).setY(0).normalize();
+        if (hit.health < 0.62) this.falls.push({ at: hit.feet.clone(), hard: 0.1 });
         if (hit.health < 0.62) hit.knockDown(push.multiplyScalar(2.6).setY(1.8), FIST);
         else hit.stagger(push.multiplyScalar(2.2), FIST);
         this.police.report('hit an officer', player.feet);
@@ -759,6 +762,7 @@ export class Simulation {
     if (speed > 9) this.spills.push({ at: body.feet.clone().addScaledVector(way, 2 + speed * 0.12), size: 1, drag: way.clone().multiplyScalar(Math.min(6, speed * 0.28)) });
     if (speed > 7) this.gore.push({ at: body.feet.clone().setY(body.feet.y + 1), way, amount: Math.min(1, speed / 22) });
     body.struck(by);
+    this.falls.push({ at: body.feet.clone().setY(body.feet.y + 0.8), hard: Math.min(1, by.length() / 16) });
   }
 
   /** Someone on their feet with a clear view of a place. */

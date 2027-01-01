@@ -16,6 +16,7 @@ Everything here is CC0 (free for any use, no credit needed) unless it says other
 | `helicopter.glb`, `rooms.glb`: furniture of the shops and the club | Made for this game in Blender |
 | `newyork.glb`: landmarks, bridge towers, signs' posts, street furniture | Made for this game in Blender. Signs and screens are drawn in code (`src/world/citySigns.ts`) |
 | `shop.glb`: guns, counter, wall rack, shelves, open door | Made for this game in Blender |
+| `public/sounds/`: crashes, punches, falls | Cut and layered by `tools/bake-sounds.mjs` from recordings on freesound.org, all CC0: 426021 HoBoTrails, 237375 squareal, 592388 magnuswaker, 807437 Logicogonist, 675850 and 675911 craigsmith (USC film library), 806647 rosshutton, 478155 bspiller5, 503277 and 586841 Kinoton. Sources in `assets/sounds/` |
 | `facade-*.webp` | Rendered in Blender from the pieces above, for buildings nobody gets close to |
 | `src/player/clips.json` | Mixamo. Not CC0: free to use in a game, not to hand out as files |
 

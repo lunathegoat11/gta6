@@ -8,7 +8,11 @@ interface Voice { gain: GainNode; pan: StereoPannerNode; pitch: AudioParam[]; fi
 
 const SIRENS = 2;
 
-/** Everything one hears, made from oscillators and noise. Nothing is downloaded. */
+/** Recordings of the real thing, cut by tools/bake-sounds.mjs: how many takes there are of each. */
+const TAKES = { punch: 12, fall: 7, crash0: 4, crash1: 4, crash2: 3, crash3: 3 } as const;
+type Recording = keyof typeof TAKES;
+
+/** Everything one hears. Hits and crashes are recordings; the rest is made from oscillators and noise. */
 export class Sound {
   private master: GainNode;
   private noise: AudioBuffer;
@@ -26,6 +30,8 @@ export class Sound {
   private lastWeight = 0;
   private blasts: AudioBuffer[];
   private crashes: AudioBuffer[][];
+  private takes = new Map<Recording, AudioBuffer[]>();
+  private last = new Map<Recording, number>();
 
   /** Another context than the speakers' lets a test listen to it. */
   constructor(private ctx: AudioContext | OfflineAudioContext = new AudioContext()) {
@@ -50,6 +56,8 @@ export class Sound {
     };
     this.blasts = [3, 8].map((seed) => keep(explosionNoise(ctx.sampleRate, seed)));
     this.crashes = WEIGHTS.map((_, w) => [1, 2, 3].map((seed) => keep(crashNoise(ctx.sampleRate, w as Weight, w * 10 + seed))));
+
+    void this.load();
 
     const chop = keep(rotorNoise(ctx.sampleRate));
     this.rotors = [1, 0.94].map((pitch) => {
@@ -165,6 +173,31 @@ export class Sound {
     const far = this.to.length();
     this.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     return { loud: 1 / (1 + (far / reach) ** 2), side: MathUtils.clamp((this.to.dot(this.right) / Math.max(far, 4)) * 0.8, -0.8, 0.8), far };
+  }
+
+  /** Fetches the recordings. Until they are here, or if one is missing, the made-up sounds stand in. */
+  async load(): Promise<void> {
+    await Promise.all(Object.entries(TAKES).map(async ([name, count]) => {
+      try {
+        const all = await Promise.all(Array.from({ length: count }, async (_, i) => {
+          const file = await fetch(`${import.meta.env.BASE_URL}sounds/${name}-${i}.flac`);
+          return this.ctx.decodeAudioData(await file.arrayBuffer());
+        }));
+        this.takes.set(name as Recording, all);
+      } catch (e) {
+        console.warn(`No recordings of ${name}`, e);
+      }
+    }));
+  }
+
+  /** One of the takes, never the same twice in a row. */
+  private take(name: Recording): AudioBuffer | null {
+    const all = this.takes.get(name);
+    if (!all) return null;
+    let i = this.rnd.int(0, all.length - 2);
+    if (i >= (this.last.get(name) ?? all.length)) i++;
+    this.last.set(name, i);
+    return all[i]!;
   }
 
   /** Each frame. sirens are the places of patrol cars at work. car is null while the player walks. */
@@ -284,7 +317,13 @@ export class Sound {
     [this.lastCrash, this.lastWeight] = [this.time, weight];
     const from = WEIGHTS[weight]!;
     const share = Math.min(1, (strength - from) / ((WEIGHTS[weight + 1] ?? 30) - from));
-    this.play(this.rnd.pick(this.crashes[weight]!), at, camera, 14 + weight * 9, (0.75 + share * 0.35) * 1.5, this.rnd.range(0.93, 1.07) - weight * 0.02);
+    const real = this.take(`crash${weight as Weight}`);
+    const reach = 14 + weight * 9;
+    if (!real) return this.play(this.rnd.pick(this.crashes[weight]!), at, camera, reach, (0.75 + share * 0.35) * 1.5, this.rnd.range(0.93, 1.07) - weight * 0.02);
+    // The harder the hit, the louder and the deeper.
+    this.play(real, at, camera, reach, [0.34, 0.62, 1.1, 1.6][weight]! * (0.8 + share * 0.4), this.rnd.range(0.94, 1.06) - share * 0.05);
+    // What one feels in the chest more than hears. No microphone of the time caught it.
+    if (weight >= 2) this.thump(0, 88, 34, 0.2 + weight * 0.06, this.place(at, camera, reach).loud * (0.3 + weight * 0.15));
   }
 
   /** An empty gun, or one being loaded. */
@@ -305,7 +344,15 @@ export class Sound {
     this.burst(0, 0.05, 6000, 3000, 0.12, 0.2, 'bandpass');
   }
 
+  /** Someone hits the ground, or the front of a car. hard is 0 to 1. */
+  fall(at: Vector3, camera: Camera, hard: number): void {
+    const real = this.take('fall');
+    if (real) this.play(real, at, camera, 12, 0.5 + hard * 0.9, this.rnd.range(0.86, 1) - hard * 0.08);
+  }
+
   punch(at: Vector3, camera: Camera): void {
+    const real = this.take('punch');
+    if (real) return this.play(real, at, camera, 9, this.rnd.range(0.85, 1.1), this.rnd.range(0.92, 1.08));
     const { loud, side } = this.place(at, camera, 9);
     this.thump(0, 190, 60, 0.09, 0.75 * loud);
     this.burst(0, 0.06, 2400, 500, 0.5 * loud, side);

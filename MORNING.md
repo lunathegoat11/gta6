@@ -59,7 +59,7 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 20
 - Nobody has a voice; mouths move without sound. Every other shop window shows the same shelves
 - The buildings beyond our block are pictures on boxes; it shows on corners you drive past
 - One block to walk around. The others are there but closed
-- Sound is generated in code: city, engine, tires, sirens, shots, crashes. No voices or music. It has only been checked by its code, not by ear
+- Crashes, punches and falls are real recordings. City, engine, tires, sirens, shots and explosions are still generated in code. No voices. Everything was checked by measuring, not by ear
 
 ## Before pushing to a public repository
 

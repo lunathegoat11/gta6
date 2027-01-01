@@ -516,6 +516,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
         effects.punch(at, on.feet.y);
         if (at.distanceTo(player.feet) < 4) feel.hit(on === player ? 5 : 2.5);
       }
+      for (const { at, hard } of sim.falls) sound.fall(at, camera, hard);
       for (const { at, size } of sim.splashes) {
         effects.splash(at, size);
         sound.splash(at, camera, size);
