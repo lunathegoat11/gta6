@@ -1,4 +1,4 @@
-# Where Crosstown stands
+# Where Grand Theft Auto New York City stands
 
 Updated January 1, 2027, after the second night. Everything is committed on this branch. Nothing is pushed.
 
@@ -27,7 +27,7 @@ On an Apple M5 MacBook Air it holds 60 FPS in every district and every kind of w
 - Three radio stations, horn, stamina, and focus to slow time down
 - Strangers to talk to, thieves, food carts, a hospital where you wake up after being knocked out
 - Trees and lamps are solid
-- An iPhone app (`ios/`), hidden behind a children's game called Crossroads (`src/kids/`)
+- An iPhone app (`ios/`), hidden behind a children's game called Crosstown (`src/kids/`)
 
 ## Works
 
@@ -70,8 +70,9 @@ On an Apple M5 MacBook Air it holds 60 FPS in every district and every kind of w
 
 ## Weak or missing
 
-- The iPhone app has only run in Apple's simulator, at 52 to 54 FPS. On a real iPhone the speed and heat are unknown. The
-  picture gets softer by itself when the phone can't keep up
+- On an iPhone 13 the first version stuttered: it used 1.3 to 1.6 GB, and iOS kept taking memory away. Pictures now
+  stay packed (`src/world/packed.ts`), buildings further than 32 m off have plainer shapes (`models/far.glb`), and the
+  picture is half again as sharp each way. `ios/bench.sh` measures it on the phone; this version is still to be measured
 - Radio, horn, rain and thunder were never listened to, only checked in code
 - Only the shops on our block have doors. Elsewhere the ground floors are pictures, which shows up close
 - You can't shoot from a car, and guns have no reloading movement, only the sound and the wait

@@ -1,5 +1,6 @@
 import { CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, ShaderMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TOUCH } from '../core/device';
 
 const WIDE = 2066; // two of the large signs and the gaps around them
 const FONT = `'Helvetica Neue', Arial, sans-serif`;
@@ -118,8 +119,10 @@ export class CitySigns {
 
   build(): Mesh {
     const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [WIDE, this.high];
+    const size = TOUCH ? 0.7 : 1; // this one sheet takes more memory than any other picture
+    [canvas.width, canvas.height] = [Math.round(WIDE * size), Math.round(this.high * size)];
     const c = canvas.getContext('2d')!;
+    c.scale(canvas.width / WIDE, canvas.height / this.high);
     for (const { x, y, w, h, draw } of this.cells.values()) {
       c.save();
       c.translate(x, y);

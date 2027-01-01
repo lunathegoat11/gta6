@@ -5,6 +5,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { TOUCH } from '../core/device';
+import { canUnpack, dressKit, packedKit, unpack } from './packed';
 import { mapToWorld, sway, windowGlass } from './surfaces';
 
 const at = (path: string) => `${import.meta.env.BASE_URL}${path}`;
@@ -86,8 +87,9 @@ export function lit<T extends Material>(m: T): T {
 /** heading is where the sun should stand, as an angle from +x toward +z. */
 export async function loadLook(renderer: WebGLRenderer, heading: number): Promise<Look> {
   const textures = new TextureLoader();
+  const packed = await canUnpack(renderer);
   const picture = async (name: string, color = false) => {
-    const t = await textures.loadAsync(at(`textures/${name}`));
+    const t = packed && name.endsWith('.jpg') ? await unpack(name.slice(0, -4)) : await textures.loadAsync(at(`textures/${name}`));
     t.wrapS = t.wrapT = RepeatWrapping;
     t.anisotropy = 8;
     if (color) t.colorSpace = SRGBColorSpace;
@@ -98,14 +100,18 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     return new MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, ...options });
   };
   const models = new GLTFLoader();
-  const [sky, kit, trees, shop, copter, rooms, newYork, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
+  const [sky, kit, trees, shop, copter, rooms, newYork, far, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
     new HDRLoader().loadAsync(at('textures/sky.hdr')),
-    models.loadAsync(at(`models/street-kit${TOUCH ? '-lite' : ''}.glb`)),
+    models.loadAsync(packed ? packedKit : at(`models/street-kit${TOUCH ? '-lite' : ''}.glb`)).then(async (kit) => {
+      if (packed) await dressKit(kit.scene);
+      return kit;
+    }),
     models.loadAsync(at(`models/trees${TOUCH ? '-lite' : ''}.glb`)),
     models.loadAsync(at('models/shop.glb')),
     models.loadAsync(at('models/helicopter.glb')),
     models.loadAsync(at('models/rooms.glb')),
     models.loadAsync(at('models/newyork.glb')),
+    TOUCH ? models.loadAsync(at('models/far.glb')) : null,
     surface('asphalt', { color: 0xb4bccb }), surface('pavement', { color: new Color(1.12, 1.27, 1.5) }), surface('stone'), surface('bark'),
     picture('leaves.webp', true), picture('facade-shops.webp', true),
     ...BRICKS.flatMap((b) => [surface(`brick-${b}`), picture(`facade-${b}.webp`, true)]),
@@ -143,6 +149,12 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
   for (const t of [bark.normalMap!, bark.roughnessMap!]) t.repeat.set(1, 0.5);
 
   const library = new Map<string, Part[]>();
+  /** What each piece looks like from further away. */
+  const plain = new Map<string, BufferGeometry>();
+  far?.scene.traverse((o) => {
+    const { of, part } = o.userData as { of?: string; part?: number };
+    if (of !== undefined) plain.set(`${of}|${part}`, (o as Mesh).geometry);
+  });
   for (const { scene } of [kit, trees, shop, copter, rooms, newYork]) {
     for (const node of scene.children) {
       const parts: Part[] = [];
@@ -156,6 +168,8 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
           mesh.material.envMapIntensity = 0.8;
           if (name === 'sh_glass') Object.assign(mesh.material, { transparent: true, opacity: 0.16, depthWrite: false });
         }
+        const simple = plain.get(`${node.name}|${parts.length}`);
+        if (simple) mesh.geometry.userData['far'] = simple;
         parts.push({ geometry: mesh.geometry, material: own[glass] ?? mesh.material });
       });
       library.set(node.name, parts);

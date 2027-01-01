@@ -1,6 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, SRGBColorSpace, TextureLoader, Vector3, type Texture, type WebGLRenderer,
 } from 'three';
+import { canUnpack, unpack } from '../world/packed';
 
 /** A realistic person: their shape in the T-pose, their own proportions, and the sheet with skin and clothes. */
 export interface Body {
@@ -27,8 +28,10 @@ export async function loadBodies(renderer: WebGLRenderer): Promise<void> {
     fetch(at('models/people.bin')).then((r) => r.arrayBuffer()),
   ]);
   const textures = new TextureLoader();
+  const packed = await canUnpack(renderer);
+  const sheet = (name: string) => packed ? unpack(`people/${name}`) : textures.loadAsync(at(`textures/people/${name}.webp`));
   await Promise.all(Object.entries(list).map(async ([name, e]) => {
-    const [map, normalMap] = await Promise.all([textures.loadAsync(at(`textures/people/${name}.color.webp`)), textures.loadAsync(at(`textures/people/${name}.normal.webp`))]);
+    const [map, normalMap] = await Promise.all([sheet(`${name}.color`), sheet(`${name}.normal`)]);
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = 4;
     for (const t of [map, normalMap]) renderer.initTexture(t);

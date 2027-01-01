@@ -29,7 +29,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Crossroads
+        CFBundleDisplayName: Crosstown
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSFaceIDUsageDescription: Keeps developer mode for the owner of this phone.

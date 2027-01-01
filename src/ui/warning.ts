@@ -18,7 +18,7 @@ export function showWarning(root: HTMLElement, onEnter: () => void): void {
   root.innerHTML = `
     <main class="gate"><div class="gate-sky"><svg viewBox="0 0 1000 100" preserveAspectRatio="none"><g fill="#7a2468" transform="translate(0 -6)">${towers}</g><g fill="#2c1038" transform="translate(-260 22) scale(1.5 .8)">${towers}</g></svg></div>
       <div class="gate-card">
-        <p class="gate-title">Crosstown</p>
+        <p class="gate-title"><span>Grand Theft Auto</span> New York City</p>
         <h1>For adults only, 18+</h1>
         <p>Violence, blood and gore, crime and strong language. There are flashing lights: turning on “Reduce motion” in your system settings makes them gentle.</p>
         <p>By playing you confirm that you are at least 18.</p>

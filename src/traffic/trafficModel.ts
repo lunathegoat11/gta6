@@ -2,6 +2,7 @@ import {
   BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three';
+import { QUALITY, TOUCH } from '../core/device';
 import { wheelShape } from '../vehicle/bodywork';
 import type { CarBody, Garage } from '../vehicle/carBody';
 import { SIZES } from '../vehicle/ride';
@@ -14,6 +15,7 @@ const BRAKE = [new Color(0x5a1410), new Color(0xff3322)] as const;
 const FLASH = [new Color(0x4a2f0c), new Color(0xffa020)] as const;
 const LAMPS = 6; // two brake lights and four indicators per car
 const SEE_DRIVER = 38; // metres
+const SEE_WHEELS = Math.min(260, QUALITY.reach * 0.7);
 
 /** Draws all cars but the player's. Bodies are one each, so they can dent; wheels, lamps and shadows are shared. */
 export class TrafficModel {
@@ -25,6 +27,7 @@ export class TrafficModel {
   private steer: number[];
   private lit: number[];
   private time = 0;
+  private rolling = 0;
   private at = new Vector3();
   private turn = new Quaternion();
   private whole = new Matrix4();
@@ -44,7 +47,7 @@ export class TrafficModel {
       this.group.add(mesh);
       return mesh;
     };
-    this.wheels = make(wheelShape(WHEEL, 14), new MeshStandardMaterial({ vertexColors: true }), cars.length * 4);
+    this.wheels = make(wheelShape(WHEEL, TOUCH ? 9 : 14), new MeshStandardMaterial({ vertexColors: true }), cars.length * 4);
     this.lamps = make(new BoxGeometry(), new MeshBasicMaterial(), cars.length * LAMPS);
     for (let i = 0; i < cars.length * LAMPS; i++) this.lamps.setColorAt(i, BRAKE[0]);
     this.shadows = make(
@@ -67,6 +70,7 @@ export class TrafficModel {
   /** Once per drawn frame. blend is how far this frame is between two physics ticks. */
   update(blend: number, eye: Vector3, dt: number): void {
     this.time += dt;
+    this.rolling = 0;
     this.cars.forEach((car, i) => {
       this.at.lerpVectors(car.previousPosition, car.position, blend);
       this.turn.slerpQuaternions(car.previousRotation, car.rotation, blend);
@@ -74,9 +78,10 @@ export class TrafficModel {
       body.root.position.copy(this.at);
       body.root.quaternion.copy(this.turn);
       body.update();
-      body.near = this.at.distanceToSquared(eye) < SEE_DRIVER ** 2;
+      const far = this.at.distanceToSquared(eye);
+      body.near = far < SEE_DRIVER ** 2;
       this.whole.compose(this.at, this.turn, this.one);
-      this.drawWheels(car, body, i, dt);
+      if (far < SEE_WHEELS ** 2) this.drawWheels(car, body, i, dt);
       this.drawLamps(car, body, i);
 
       // The patch stays flat on the road, and shrinks away when the car is thrown up or onto its side.
@@ -87,6 +92,7 @@ export class TrafficModel {
       this.whole.compose(this.place, this.wheelTurn, this.scale.set(width * 1.5, 1, length * (0.3 + 0.93 * flat)));
       this.shadows.setMatrixAt(i, this.whole);
     });
+    this.wheels.count = this.rolling;
     for (const mesh of [this.wheels, this.lamps, this.shadows]) mesh.instanceMatrix.needsUpdate = true;
   }
 
@@ -105,7 +111,7 @@ export class TrafficModel {
       this.wheelTurn.multiply(this.roll);
       this.place.set(side * (car.halfWidth - 0.12), WHEEL, (front ? 1 : -1) * (axle - bent * 0.13));
       this.part.compose(this.place, this.wheelTurn, this.one).premultiply(this.whole);
-      this.wheels.setMatrixAt(i * 4 + w, this.part);
+      this.wheels.setMatrixAt(this.rolling++, this.part);
     }
   }
 

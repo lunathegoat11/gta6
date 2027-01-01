@@ -304,15 +304,25 @@ export async function startGame(root: HTMLElement): Promise<void> {
   for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
 
-  /** On a phone the picture gets a little softer when it can't keep up, and sharper again when it can. */
+  /**
+   * On a phone the picture gets a little softer when it can't keep up, and sharper again when it can. Where that
+   * doesn't help, because something else is slow or the phone is saving power, it goes back to being sharp.
+   */
   let ease = 1;
-  const pace = { ms: 16.7, since: 0 };
+  const pace = { ms: 16.7, since: 0, before: 0, rest: 0 };
   const keepUp = (frameMs: number) => {
     if (!TOUCH || frameMs > 120) return;
     pace.ms += (frameMs - pace.ms) * 0.04;
     pace.since += frameMs;
+    pace.rest -= frameMs;
     if (pace.since < 2600) return;
-    const to = pace.ms > 19.5 ? Math.max(0.58, ease * 0.88) : pace.ms < 17.1 && pace.since > 9000 ? Math.min(1, ease * 1.08) : ease;
+    let to = ease;
+    if (pace.before && pace.ms > pace.before * 0.93) {
+      to = 1;
+      pace.rest = 60000;
+    } else if (pace.ms > 19.5 && pace.rest <= 0) to = Math.max(0.65, ease * 0.85);
+    else if (pace.ms < 17.1 && pace.since > 9000) to = Math.min(1, ease * 1.08);
+    pace.before = to < ease ? pace.ms : 0;
     if (to === ease) return;
     ease = to;
     pace.since = 0;
@@ -1269,7 +1279,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, climate, Sound, life: { work, living }, gigs, downtown, hud, pause, phone, stats, settings, vigor } });
+  if (import.meta.env.DEV || import.meta.env.MODE === 'bench') Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, climate, Sound, life: { work, living }, gigs, downtown, hud, pause, phone, stats, settings, vigor } });
 
   const kept = readSave();
   if (kept) {
@@ -1351,4 +1361,5 @@ export async function startGame(root: HTMLElement): Promise<void> {
     renderer.render(scene, camera);
     if (frameMs > 0) counter.update(now, frameMs, performance.now() - started);
   });
+  if (import.meta.env.MODE === 'bench') void import('./bench').then(({ bench }) => bench((window as unknown as { game: Parameters<typeof bench>[0] }).game));
 }

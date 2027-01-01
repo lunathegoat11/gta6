@@ -1,4 +1,4 @@
-# Crosstown (working title)
+# Grand Theft Auto New York City
 
 An original open-world crime game in the browser, set in a scaled-down New York City.
 Built with Three.js. The build plan is in [docs/PLAN.md](docs/PLAN.md).
@@ -43,12 +43,14 @@ possible.
 
 ## On an iPhone
 
-The app opens as Crossroads, a small game about driving around and collecting coins. Crosstown is behind Settings,
-Developer, Developer mode, and asks for Face ID. Leaving the app goes back to Crossroads.
+The app opens as Crosstown, a small game about driving around and collecting coins. Grand Theft Auto New York City is behind
+Settings, Developer, Developer mode, and asks for Face ID. Leaving the app goes back to Crosstown. Inside the code the
+coin game is still called `crossroads` and the other one `crosstown`: saved games hang on those names.
 
 ```bash
 ios/install.sh         # builds it and puts it on the paired iPhone
 ios/install.sh build   # only builds it
+ios/bench.sh           # measures frame times on the phone, then puts the normal app back
 ```
 
-It needs Xcode and xcodegen. To try the touch controls in a browser, add `?touch` to the address.
+It needs Xcode and xcodegen. Pictures are packed for the phone by `tools/bake-phone.mjs`, which the scripts run by themselves. To try the touch controls in a browser, add `?touch` to the address.

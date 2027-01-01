@@ -18,7 +18,7 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
         view.backgroundColor = UIColor(red: 0.62, green: 0.86, blue: 1, alpha: 1)
         let label = UILabel(frame: view.bounds)
         label.autoresizingMask = view.autoresizingMask
-        label.text = "Crossroads"
+        label.text = "Crosstown"
         label.textAlignment = .center
         label.textColor = .white
         label.font = .systemFont(ofSize: 54, weight: .black)
@@ -40,6 +40,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.add(self, name: "crossroads")
+        #if DEBUG
+        // Measurements play a game of their own and leave the saved one alone.
+        if ProcessInfo.processInfo.arguments.contains("-bench") { configuration.websiteDataStore = .nonPersistent() }
+        #endif
         web = WKWebView(frame: view.bounds, configuration: configuration)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -71,7 +75,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
         switch message.body as? String {
         case "developer": unlock()
         case "home": show(.front)
-        default: break
+        default:
+            #if DEBUG
+            if let line = message.body as? String, line.hasPrefix("BENCH") { fputs(line + "\n", stderr) }
+            #endif
         }
     }
 
@@ -81,7 +88,7 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
         context.localizedFallbackTitle = ""
         var problem: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &problem) else {
-            let text = "Developer mode needs Face ID. Turn it on for Crossroads in the Settings app."
+            let text = "Developer mode needs Face ID. Turn it on for Crosstown in the Settings app."
             let alert = UIAlertController(title: "Not available", message: text, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             return present(alert, animated: true)
@@ -121,6 +128,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     #if DEBUG
     /// Presses Play by itself, and reports what the page has to say, for pictures of the app in the simulator.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if ProcessInfo.processInfo.arguments.contains("-bench") {
+            web.evaluateJavaScript("window.addEventListener('error', e => webkit.messageHandlers.crossroads.postMessage('BENCH error ' + e.message)); window.addEventListener('unhandledrejection', e => webkit.messageHandlers.crossroads.postMessage('BENCH error ' + e.reason)); setTimeout(() => document.querySelector('.enter').click(), 2500)")
+            return
+        }
         guard ProcessInfo.processInfo.arguments.contains("-play") else { return }
         web.evaluateJavaScript("window.addEventListener('error', e => window.__e = e.message); localStorage.setItem('crosstown-settings', JSON.stringify({ fps: true })); setTimeout(() => (document.querySelector('.enter') ?? document.querySelector('.title button')).click(), 2500)")
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in

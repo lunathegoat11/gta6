@@ -7,3 +7,6 @@ dist
 ios/build
 ios/Crossroads.xcodeproj
 ios/Info.plist
+
+# Made by tools/bake-phone.mjs
+public/astc/

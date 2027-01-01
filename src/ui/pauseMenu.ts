@@ -132,7 +132,7 @@ export class PauseMenu {
 
   private render(): void {
     const n = this.now!;
-    this.el.innerHTML = `<header><div><h1>Crosstown</h1><nav>${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === this.tab ? 'lit' : ''}">${t}</button>`).join('')}</nav></div>
+    this.el.innerHTML = `<header><div><h1>Grand Theft Auto New York City</h1><nav>${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === this.tab ? 'lit' : ''}">${t}</button>`).join('')}</nav></div>
       <div class="who"><b>$${n.cash.toLocaleString('en-US')}</b><br>${n.day}, ${n.time}<br>${n.standing}</div></header><main></main>
       <footer><button type="button" class="back" data-does="resume"><kbd>Esc</kbd>Back to the game</button><span><kbd>Tab</kbd>Next page</span>${this.tab === 'Map' ? `<span>${TOUCH ? 'Tap the map to set a route. Drag to move.' : 'Click the map to set a route. Drag to move, scroll to zoom.'}</span>` : ''}</footer>`;
     const main = this.el.querySelector('main')!;
@@ -260,7 +260,7 @@ export class PauseMenu {
     const sky = (['auto', 'clear', 'cloudy', 'rain', 'storm', 'fog', 'snow'] as const).map((w) => `<option value="${w}" ${settings.weather === w ? 'selected' : ''}>${w === 'auto' ? 'Changes by itself' : w[0]!.toUpperCase() + w.slice(1)}</option>`).join('');
     return `<div class="sheet"><div><h2>Sound</h2>${slider('volume', 'Volume', 1)}${slider('music', 'Radio and club', 1)}<h2 style="margin-top:22px">Mouse</h2>${slider('mouse', 'Speed', 2, 0.2)}${tick('invert', 'Look up by pulling back')}</div>
       <div><h2>Picture</h2>${slider('sharp', 'Sharpness', 1, 0.5)}${slider('shake', 'Camera shake', 1)}<label>Weather<select data-key="weather">${sky}</select></label>${tick('gentle', 'No flashing lights, no freeze on hits')}${tick('fps', 'Show the frame rate')}<button type="button" data-does="full">Full screen</button></div>
-      <div><h2>Help</h2>${tick('markers', 'Markers over people and places')}${tick('tips', 'Tips for new things')}<h2 style="margin-top:22px">Game</h2><p>The game saves by itself.</p>${this.does.leave ? '<button type="button" data-does="leave">Back to Crossroads</button>' : ''}<button type="button" data-does="again">Start the story over</button></div></div>`;
+      <div><h2>Help</h2>${tick('markers', 'Markers over people and places')}${tick('tips', 'Tips for new things')}<h2 style="margin-top:22px">Game</h2><p>The game saves by itself.</p>${this.does.leave ? '<button type="button" data-does="leave">Back to Crosstown</button>' : ''}<button type="button" data-does="again">Start the story over</button></div></div>`;
   }
 
   private controls(): string {

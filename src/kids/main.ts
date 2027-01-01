@@ -7,7 +7,7 @@ import { Random } from '../world/random';
 import './kids.css';
 
 /*
- * Crossroads: drive around a toy town and collect coins. Nothing in here can hurt or be hurt. It shares not a single
+ * Crosstown: drive around a toy town and collect coins. Nothing in here can hurt or be hurt. It shares not a single
  * picture, sound or line of text with the other game; only the numbers of the touch screen go through the same hands.
  */
 
@@ -261,7 +261,7 @@ for (const [name, text] of [['go', 'Go'], ['stop', 'Stop'], ['honk', 'Beep'], ['
   });
   for (const end of ['pointerup', 'pointercancel']) b.addEventListener(end, () => set(false));
 }
-const title = add('<div class="title"><h1>Crossroads</h1><p>Drive around town and find all the coins!</p><button type="button">Play</button></div>');
+const title = add('<div class="title"><h1>Crosstown</h1><p>Drive around town and find all the coins!</p><button type="button">Play</button></div>');
 let playing = false;
 title.querySelector('button')!.addEventListener('click', () => {
   playing = true;
