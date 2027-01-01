@@ -100,7 +100,7 @@ describe('walking', () => {
   });
 
   it('can jump onto a parked car, but not walk onto one', () => {
-    const car = plan.parked.find((p) => p.z > 25)!;
+    const car = plan.parked.find((p) => p.z > 25 && p.kind !== 'van' && p.kind !== 'suv')!;
     spawn(car.x + 1.6, car.z + 3); // level with the hood, clear of the cabin
     walk(1.5, 0, -1);
     expect(player.feet.y).toBeLessThan(0.1);

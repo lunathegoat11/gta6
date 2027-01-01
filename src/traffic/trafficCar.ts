@@ -67,6 +67,8 @@ export class TrafficCar {
   state: State = 'driving';
   /** Where it belongs along the curb, if it is a parked car and not part of the traffic. */
   home: { x: number; z: number; heading: number } | null = null;
+  /** Runs from the law: fast, and blind to red lights. */
+  reckless = false;
   /** One of those that stay on the highway. */
   highway = false;
   /** Belongs to the police, who look after it themselves. */
@@ -126,7 +128,7 @@ export class TrafficCar {
   refit(ride: Ride): void {
     this.ride = ride;
     const { length, width, height, mass, axle } = SIZES[ride.kind];
-    const van = ride.kind === 'van' || ride.kind === 'suv';
+    const van = ride.kind === 'van' || ride.kind === 'ambulance' || ride.kind === 'suv';
     this.halfLength = length / 2;
     this.halfWidth = width / 2;
     this.body.setAdditionalMassProperties(
@@ -290,13 +292,14 @@ export class TrafficCar {
     this.extend();
     const v = this.speed;
     const toEnd = this.track.length - this.s;
-    let cruise = this.track.limit * this.temper;
+    const haste = this.temper * (this.reckless ? 1.75 : 1);
+    let cruise = this.track.limit * haste;
     if (this.dodge !== 0) cruise = Math.min(cruise, 2.5);
     if (Math.abs(this.shift - this.dodge) > 0.5 && this.slope > NORMAL) cruise = Math.min(cruise, this.slope === SQUEEZE ? 1.5 : 4);
     let distance = toEnd;
     for (const t of this.route) {
       if (distance > 45) break;
-      cruise = Math.min(cruise, Math.sqrt((t.limit * this.temper) ** 2 + 5 * Math.max(0, distance)));
+      cruise = Math.min(cruise, Math.sqrt((t.limit * haste) ** 2 + 5 * Math.max(0, distance)));
       distance += t.length;
     }
     let accel = follow(v, cruise, Infinity, 0);
@@ -356,7 +359,7 @@ export class TrafficCar {
 
     // Lights, and not entering a crossing that can't be left again.
     this.atRed = false;
-    if (beforeLine) {
+    if (beforeLine && !this.reckless) {
       const light = this.track.signal?.light(this.track.avenue) ?? 'green';
       const canStop = (v * v) / (2 * Math.max(0.1, toLine)) < 4.2;
       if (light === 'red' || (light === 'amber' && canStop) || (boxFull && canStop)) {

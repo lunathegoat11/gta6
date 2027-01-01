@@ -46,7 +46,20 @@ const CROWN_VIC: Design = {
   grille: { w: 0.42, y: 0.72, h: 0.15, bars: 5, chrome: true },
 };
 
+const VAN: Design = {
+    deck: [[-2.7, 0.95], [-2.62, 1.06], [-2, 1.07], [1.3, 1.07], [1.8, 1.06], [2.25, 1.02], [2.6, 0.93], [2.7, 0.8]],
+    half: [[-2.7, 0.94], [-2.6, 0.98], [-1, 1.0], [1.2, 1.0], [2.2, 0.96], [2.55, 0.9], [2.7, 0.82]],
+    sill: [[-2.7, 0.44], [-2.5, 0.36], [0, 0.32], [2.4, 0.32], [2.7, 0.42]],
+    bow: [0.3, 0.04],
+    cabin: { base: [-2.67, 1.98, 0.97], top: [-2.62, 1.0, 0.86], from: 1.05, to: 2.24 },
+    panes: [[0.79, 0.93]], doors: [-0.55, 0.62, 1.58],
+    lamps: { x: 0.58, y: 0.73, h: 0.2, wrap: 0.26 }, tails: { x: 0.8, y: 0.77, h: 0.36, wrap: 0.1 },
+    grille: { w: 0.5, y: 0.62, h: 0.2, bars: 4 },
+};
+
 const DESIGNS: Record<CarKind, Design> = {
+  ambulance: VAN,
+  van: VAN,
   cab: CROWN_VIC,
   police: CROWN_VIC,
   sedan: {
@@ -88,16 +101,6 @@ const DESIGNS: Record<CarKind, Design> = {
     panes: [[0.05, 0.27], [0.31, 0.6], [0.635, 0.92]], doors: [-1.42, -0.4, 0.9],
     lamps: { x: 0.56, y: 0.84, h: 0.2, wrap: 0.22 }, tails: { x: 0.7, y: 0.9, h: 0.34, wrap: 0.16 },
     grille: { w: 0.54, y: 0.86, h: 0.32, bars: 5, chrome: true },
-  },
-  van: {
-    deck: [[-2.7, 0.95], [-2.62, 1.06], [-2, 1.07], [1.3, 1.07], [1.8, 1.06], [2.25, 1.02], [2.6, 0.93], [2.7, 0.8]],
-    half: [[-2.7, 0.94], [-2.6, 0.98], [-1, 1.0], [1.2, 1.0], [2.2, 0.96], [2.55, 0.9], [2.7, 0.82]],
-    sill: [[-2.7, 0.44], [-2.5, 0.36], [0, 0.32], [2.4, 0.32], [2.7, 0.42]],
-    bow: [0.3, 0.04],
-    cabin: { base: [-2.67, 1.98, 0.97], top: [-2.62, 1.0, 0.86], from: 1.05, to: 2.24 },
-    panes: [[0.79, 0.93]], doors: [-0.55, 0.62, 1.58],
-    lamps: { x: 0.58, y: 0.73, h: 0.2, wrap: 0.26 }, tails: { x: 0.8, y: 0.77, h: 0.36, wrap: 0.1 },
-    grille: { w: 0.5, y: 0.62, h: 0.2, bars: 4 },
   },
 };
 
@@ -194,7 +197,7 @@ function lines(d: Design, axle: number) {
   const doors: { from: number; to: number; left: number; right: number }[] = [
     { from: d.doors[gates - 2]!, to: Math.min(d.doors[gates - 1]!, axle - ARCH - 0.01), left: PANEL.doorFL, right: PANEL.doorFR },
   ];
-  if (gates > 2 && d !== DESIGNS.van) doors.push({ from: Math.max(d.doors[0]!, ARCH + 0.01 - axle), to: d.doors[1]!, left: PANEL.doorRL, right: PANEL.doorRR });
+  if (gates > 2 && d !== VAN) doors.push({ from: Math.max(d.doors[0]!, ARCH + 0.01 - axle), to: d.doors[1]!, left: PANEL.doorRL, right: PANEL.doorRR });
   return {
     end,
     hood: { from: front + 0.02, to: end - 0.2 },
@@ -436,7 +439,7 @@ function cabin(d: Design): { frame: BufferGeometry; black: BufferGeometry; glass
     }
     for (let i = 0; i <= ends; i++) {
       const x = -(half - r) * (1 - (2 * i) / ends);
-      out.push({ x, z: back - 0.05 * (1 - (x / half) ** 2) + 0.005, t: -1, glass: i < ends && d !== DESIGNS.van });
+      out.push({ x, z: back - 0.05 * (1 - (x / half) ** 2) + 0.005, t: -1, glass: i < ends && d !== VAN });
     }
     for (let i = 1; i < turn; i++) {
       const a = (i / turn) * (Math.PI / 2);
@@ -541,7 +544,7 @@ function build(kind: CarKind): Bodywork {
   const on = (panel: number) => { while (trimOf.length < trim.length) trimOf.push(panel); };
   // Steel behind the bumpers, and an engine under the hood.
   trim.push(slab(0x5c6064, 1.05, 0.13, 0.07, 0.5, end - 0.14), slab(0x5c6064, 1.05, 0.13, 0.07, 0.5, 0.14 - end));
-  if (kind !== 'van') {
+  if (d !== VAN) {
     const y = along(d.deck, cut.hood.from + 0.5) - 0.24;
     trim.push(slab(0x2b2e31, 0.62, 0.2, 0.56, y, cut.hood.from + 0.5), slab(0x55595c, 0.34, 0.06, 0.44, y + 0.11, cut.hood.from + 0.5), slab(0x1a1c1e, 0.3, 0.16, 0.22, y, cut.hood.from + 0.3, {}, 0.5));
   }
@@ -563,7 +566,7 @@ function build(kind: CarKind): Bodywork {
   // Inside: seats, dashboard and a wheel, dim behind the glass.
   const y = d.cabin.from;
   const [zb, zf, w] = d.cabin.base;
-  const seatAt = kind === 'van' ? 0.75 : Math.max(zb + 1.15, -0.45);
+  const seatAt = d === VAN ? 0.75 : Math.max(zb + 1.15, -0.45);
   for (const s of [-1, 1]) trim.push(slab(0x1c1e22, 0.44, 0.42, 0.13, y + 0.1, seatAt - 0.12, { sides: 0.05 }, s * 0.38), slab(0x1c1e22, 0.22, 0.14, 0.09, Math.min(y + 0.36, SIZES[kind].height - 0.27), seatAt - 0.16, {}, s * 0.38));
   trim.push(slab(DARK, w * 1.75, 0.1, 0.32, y + 0.0, zf - 0.36));
   trim.push(paint(new TorusGeometry(0.17, 0.016, 5, 14).rotateX(-0.45).translate(0.38, y + 0.08, seatAt + 0.52), DARK));
@@ -596,7 +599,7 @@ function build(kind: CarKind): Bodywork {
   for (const z of [-axle, axle]) {
     pair(liner(z));
     const side = surface(d, z, 4)[0];
-    trim.push(...[1, -1].map((s) => paint(new TorusGeometry(ARCH + 0.006, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2).translate(s * (side - 0.024), WHEEL, z), kind === 'suv' || kind === 'van' ? DARK : SEAM)));
+    trim.push(...[1, -1].map((s) => paint(new TorusGeometry(ARCH + 0.006, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2).translate(s * (side - 0.024), WHEEL, z), kind === 'suv' || d === VAN ? DARK : SEAM)));
   }
   // The gaps around hood and trunk.
   const hood = d.cabin.base[1] + 0.02;
@@ -673,6 +676,15 @@ function build(kind: CarKind): Bodywork {
     for (const s of [-1, 1]) trim.push(slab(INK, 0.05, 0.42, 0.05, 0.62, end + 0.07, {}, s * 0.28));
     for (const h of [0.45, 0.8]) trim.push(slab(INK, 0.86, 0.05, 0.05, h, end + 0.07));
     on(PANEL.front);
+  }
+  if (kind === 'ambulance') {
+    trim.push(slab(0xb01010, 0.3, 0.13, 0.5, roof + 0.07, 0.75, { sides: 0.03 }, 0.55), slab(0xb01010, 0.3, 0.13, 0.5, roof + 0.07, 0.75, { sides: 0.03 }, -0.55), slab(0xf4f4f0, 0.7, 0.1, 0.4, roof + 0.05, 0.75));
+    for (const s of [-1, 1]) {
+      const wall = s * (d.cabin.base[2] + 0.012);
+      trim.push(slab(0xb3121f, 0.03, 0.24, 3.2, y + 0.12, -0.95, {}, wall));
+      const high = s * (d.cabin.base[2] - 0.045);
+      trim.push(slab(0xb3121f, 0.03, 0.56, 0.18, y + 0.66, -1.1, {}, high), slab(0xb3121f, 0.03, 0.18, 0.56, y + 0.66, -1.1, {}, high));
+    }
   }
   if (kind === 'coupe') {
     for (const s of [-1, 1]) {

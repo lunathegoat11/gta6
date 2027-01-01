@@ -153,6 +153,11 @@ export class Person {
     this.become('look', seconds);
   }
 
+  /** Turns to someone for a while. */
+  listen(at: Vector3, seconds: number): void {
+    if (this.active && this.body.posture === 'up' && (this.state === 'walk' || this.state === 'look')) this.stare(at, seconds);
+  }
+
   private fight(foe: Player): void {
     this.become('fight', 14);
     this.foe = foe;

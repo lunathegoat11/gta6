@@ -1,3 +1,4 @@
+import { inGarage } from '../world/places';
 import { TICK } from '../core/physics';
 import { START, Talk, type Memory, type Story } from './dialogue';
 import { DROP, ERRAND, GARAGE, JOBS, MEET, SCRIPT, VINCENT, type Job, type Step, type Voice } from './story';
@@ -254,7 +255,7 @@ export class Mission {
     if (!s) return;
     if (scene.down) return this.fail('You died');
     if (scene.busted) return this.fail('You were arrested');
-    const at = (to: { x: number; z: number }) => scene.inCar && scene.car.speed < STOPPED && Math.hypot(scene.car.x - to.x, scene.car.z - to.z) < DROP_REACH;
+    const at = (to: { x: number; z: number }) => scene.inCar && scene.car.speed < STOPPED && (to === GARAGE ? inGarage(scene.car.x, scene.car.z) && scene.car.speed < 1.5 : Math.hypot(scene.car.x - to.x, scene.car.z - to.z) < DROP_REACH);
     if (s.kind === 'drive') {
       this.left -= TICK;
       if (scene.inCar && scene.car.burning) return this.fail('The car caught fire');

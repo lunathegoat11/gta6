@@ -48,7 +48,7 @@ export interface Customer {
 }
 
 /** What each shop sells. */
-export function counterOf(kind: ShopPlan['kind'], c: Customer): Counter {
+export function counterOf(kind: ShopPlan['kind'] | 'cart', c: Customer, name = ''): Counter {
   const { arsenal, player } = c;
   const pay = (price: number): boolean => {
     const can = arsenal.cash >= price;
@@ -106,11 +106,12 @@ export function counterOf(kind: ShopPlan['kind'], c: Customer): Counter {
     },
   };
   const bar = kind === 'club';
+  const cart = kind === 'cart';
   const goods = bar ? DRINKS : FOOD;
   return {
-    title: bar ? 'Afterimage' : 'Corner Store',
-    greeting: bar ? 'What are you having?' : 'Hey boss. What can I get you?',
-    offers: () => [...goods.map((g) => ({ ...g, tag: 'buy' })), ...(bar ? [] : [{ name: 'Work: deliver food', note: c.work(), price: 0, label: 'Shift', tag: 'start', color: 0x2f6f4a }])],
+    title: bar ? 'Afterimage' : cart ? name : 'Corner Store',
+    greeting: bar ? 'What are you having?' : cart ? 'Next! What do you want on it?' : 'Hey boss. What can I get you?',
+    offers: () => [...goods.slice(0, cart ? 3 : 9).map((g) => ({ ...g, tag: 'buy' })), ...(bar || cart ? [] : [{ name: 'Work: deliver food', note: c.work(), price: 0, label: 'Shift', tag: 'start', color: 0x2f6f4a }])],
     buy: (i) => {
       const g = goods[i];
       if (!g) return c.hire();

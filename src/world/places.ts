@@ -11,6 +11,19 @@ export const BRIDGE = {
 };
 export const PIER = { z: 99, half: 8, end: 318 };
 export const BROOKLYN = { x: 430, loop: 548, end: 566 };
+/** Carts and trucks with something to eat: where the seller stands, and which way they look. */
+export const STANDS = [
+  { x: 9.7, z: -25.4, heading: Math.PI, name: 'Hot dogs on 13th' },
+  { x: 121.9, z: -38.7, heading: Math.PI, name: 'Taco truck' },
+  { x: 269.8, z: 103, heading: Math.PI, name: 'Pier 36 Grill' },
+  { x: 441.3, z: 58.2, heading: Math.PI / 2, name: 'Brooklyn Bites' },
+  { x: 437.4, z: 10, heading: -Math.PI / 2, name: 'Hot dogs by the water' },
+] as const;
+/** The garage across the street: the middle of its floor, half its door, how deep it is and where the door hangs. */
+export const GARAGE = { x: -49, z: -49, half: 3.5, high: 4.1, deep: 14, front: -42.5 };
+export const inGarage = (x: number, z: number): boolean => Math.abs(x - GARAGE.x) < GARAGE.half && z < GARAGE.front - 1.5 && z > GARAGE.front - GARAGE.deep;
+/** The emergency entrance, and the curb in front of it where the ambulance stands. */
+export const HOSPITAL = { x: 60, z: -93.4 };
 /** How far one can go. */
 export const LIMITS = { west: -212, east: BROOKLYN.end, north: -212, south: 212 };
 /** Cross streets that reach the highway. */

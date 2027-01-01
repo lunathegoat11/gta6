@@ -1,4 +1,5 @@
 import type { Memory } from '../mission/dialogue';
+import type { Gigs } from '../life/gigs';
 import type { Stats } from './stats';
 import type { Life } from '../life/home';
 import type { Gun } from '../weapons/arsenal';
@@ -21,6 +22,8 @@ export interface Saved {
   life?: Partial<Life>;
   /** What the player has done, missing in older games. */
   stats?: Partial<Stats>;
+  gigs?: Partial<ReturnType<Gigs['pack']>>;
+  sky?: { hour: number; weather: string };
 }
 
 export function readSave(): Saved | null {

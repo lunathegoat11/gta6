@@ -114,7 +114,7 @@ em[class^='ink-'] { font-style: normal; font-weight: 800; }
 .tip { left: var(--edge); top: calc(var(--edge) + 108px); width: 300px; padding: 13px 16px; border-radius: 10px; background: rgb(10 12 18 / 84%); font-size: 15.5px; font-weight: 500; line-height: 1.5; animation: note .3s ease-out; }
 .help { left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 16px; padding: 8px 14px; border-radius: 9px; background: var(--glass); font-size: 13px; font-weight: 600; white-space: nowrap; }
 
-.heading { left: var(--edge); right: var(--edge); bottom: 27%; display: grid; gap: 4px; opacity: 0; }
+.heading { left: var(--edge); right: var(--edge); bottom: 46%; display: grid; gap: 4px; opacity: 0; }
 .heading.on { animation: heading 5s cubic-bezier(.2, .9, .3, 1); }
 @keyframes heading { 0% { opacity: 0; transform: translateX(-60px); } 9%, 84% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(30px); } }
 .heading b { font: 400 clamp(44px, 6vw, 84px)/.95 var(--title); width: fit-content; padding-right: .1em; background: var(--dusk); background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 4px 14px rgb(30 0 24 / 65%)); }

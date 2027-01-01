@@ -37,7 +37,11 @@ export class Reputation {
     if (this.level < IRREDEEMABLE) this.guilt = Math.max(0, this.guilt - 1.5);
   }
 
+  /** Told of every deed as it happens. */
+  told: (deed: Deed) => void = () => {};
+
   did(deed: Deed): void {
+    this.told(deed);
     this.guilt += DEEDS[deed];
     this.quiet = 0;
     if (deed.startsWith('killing')) this.kills++;

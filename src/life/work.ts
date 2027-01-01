@@ -1,3 +1,5 @@
+import { stats } from '../core/stats';
+
 /** Somewhere people wait, live or order food. All of them can be reached from the road. */
 export interface Place { name: string; x: number; z: number; far?: boolean }
 
@@ -187,6 +189,8 @@ export class Work {
     const extra = Math.round(Math.max(0, tip));
     const before = this.rank;
     this.done++;
+    if (this.job === 'taxi') stats.fares++;
+    else stats.deliveries++;
     this.earned += fare + extra;
     this.street.pay(fare + extra);
     this.street.honest();

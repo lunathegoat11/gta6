@@ -231,6 +231,36 @@ export class Sound {
     this.thump(0, 70, 28, 1.6, 0.6 * near);
   }
 
+  /** Something good was found. */
+  chime(): void {
+    for (const [i, f] of [659, 880, 1319].entries()) this.tone(i * 0.075, f, 0.5, 0.12);
+  }
+
+  private tone(delay: number, pitch: number, length: number, level: number): void {
+    const { ctx } = this;
+    const at = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = pitch;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0008, at + length);
+    o.connect(g).connect(this.master);
+    o.start(at);
+    o.stop(at + length + 0.02);
+  }
+
+  /** A roller door, and a spray gun. */
+  shutter(): void {
+    for (let i = 0; i < 16; i++) this.burst(i * 0.055, 0.05, 1900, 500, 0.1, (i % 2) * 0.4 - 0.2, 'bandpass');
+    this.thump(0.92, 90, 40, 0.2, 0.35);
+  }
+
+  spray(): void {
+    for (const t of [0, 0.42, 0.95]) this.burst(t, 0.36, 7000, 5200, 0.12, 0, 'highpass');
+  }
+
   honk(on: boolean): void {
     this.horn.gain.gain.setTargetAtTime(on ? 0.15 : 0, this.ctx.currentTime, 0.015);
   }

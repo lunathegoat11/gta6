@@ -190,7 +190,7 @@ export class Car {
     const tall = (height - RIDE - 0.18) / 2;
     this.shells = [
       shell(this.halfWidth, 0.3, this.halfLength, 0, 0),
-      ride.kind === 'van' || ride.kind === 'suv' ? shell(0.86, tall, this.halfLength - 0.75, tall + 0.18, -0.6) : shell(0.7, 0.3, 0.95, 0.5, -0.45),
+      ride.kind === 'van' || ride.kind === 'ambulance' || ride.kind === 'suv' ? shell(0.86, tall, this.halfLength - 0.75, tall + 0.18, -0.6) : shell(0.7, 0.3, 0.95, 0.5, -0.45),
     ];
     this.wheels.length = 0;
     for (const front of [true, false]) for (const side of [1, -1]) {
@@ -460,9 +460,11 @@ export class Car {
     return this.wheelsDown < 2 && this.rotation.x ** 2 + this.rotation.z ** 2 > 0.12; // leaning over 40 degrees
   }
 
-  /** Puts the car back on its wheels where it stands, good as new. */
-  setUpright(): void {
-    this.placeAt(this.position.x, this.position.y + 0.8, this.position.z, this.heading);
+  /** Puts the car back on its wheels where it stands, good as new unless told otherwise. */
+  setUpright(mend = true): void {
+    const { x, y, z } = this.position;
+    if (mend) return this.placeAt(x, y + 0.8, z, this.heading);
+    this.setPose(new Vector3(x, y + 0.8, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.heading), new Vector3());
   }
 
   /** Moves the car somewhere else, standing still and good as new. */

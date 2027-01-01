@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createWorld } from '../src/core/physics';
 import { Player } from '../src/player/player';
@@ -82,8 +82,10 @@ describe('crashes', () => {
   });
 
   it('puts a rolled car back on its wheels, repaired', async () => {
-    const { world, car, run } = await clipParked(26);
-    run(6);
+    const { world, car, run } = await setUp(0, 33, WEST, 0);
+    car.ride.hurt(0.4);
+    car.setPose(new Vector3(0, 1.3, 33), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI), new Vector3());
+    run(3);
     expect(up(car)).toBeLessThan(0.5);
     expect(car.health).toBeLessThan(1);
     const player = new Player(world, new Vector3(62, 0.2, 25.4));

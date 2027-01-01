@@ -119,7 +119,7 @@ export class NightLights {
       this.flat.setFromAxisAngle(UP, Math.atan2(2 * (turn.x * turn.z + turn.w * turn.y), 1 - 2 * (turn.x ** 2 + turn.y ** 2)));
       const lights = (broken[2] ? 0 : 0.5) + (broken[3] ? 0 : 0.5);
       this.beams.setMatrixAt(i, this.m.compose(this.at.setY(at.y + 0.05), this.flat, this.size.set(7.5 * Math.max(0.01, lights), 1, 15)));
-      const tall = kind === 'van' || kind === 'suv' ? 0.84 : 0.7;
+      const tall = kind === 'van' || kind === 'ambulance' || kind === 'suv' ? 0.84 : 0.7;
       for (let k = 0; k < 4; k++) {
         const front = k < 2;
         const dead = broken[front ? 2 + (k % 2) : k % 2];

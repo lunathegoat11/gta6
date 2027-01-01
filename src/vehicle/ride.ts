@@ -1,4 +1,4 @@
-export type CarKind = 'coupe' | 'sedan' | 'cab' | 'police' | 'suv' | 'sport' | 'van';
+export type CarKind = 'coupe' | 'sedan' | 'cab' | 'police' | 'suv' | 'sport' | 'van' | 'ambulance';
 
 /** Radius of a tire, metres. */
 export const WHEEL = 0.345;
@@ -20,13 +20,14 @@ export const SIZES: Record<CarKind, Size> = {
   police: { length: 5.1, width: 1.9, height: 1.52, mass: 1450, axle: 1.45, power: 1.02, speed: 1.02, grip: 1.04 },
   suv: { length: 5, width: 1.94, height: 1.92, mass: 1950, axle: 1.5, power: 0.86, speed: 0.88, grip: 0.86 },
   sport: { length: 4.5, width: 1.88, height: 1.32, mass: 1180, axle: 1.22, power: 1.28, speed: 1.2, grip: 1.18 },
+  ambulance: { length: 5.4, width: 2, height: 2.32, mass: 2150, axle: 1.72, power: 0.95, speed: 0.92, grip: 0.96 },
   van: { length: 5.4, width: 2, height: 2.32, mass: 2100, axle: 1.72, power: 0.68, speed: 0.76, grip: 0.84 },
 };
 
 /** What they are called. Kept in this one place so they are easy to swap. */
 export const NAMES: Record<CarKind, string> = {
   coupe: 'Ford Mustang', sedan: 'Toyota Camry', cab: 'Ford Crown Victoria Taxi', police: 'Ford Crown Victoria NYPD',
-  suv: 'Chevrolet Tahoe', sport: 'Porsche 911', van: 'Ford Transit',
+  suv: 'Chevrolet Tahoe', sport: 'Porsche 911', van: 'Ford Transit', ambulance: 'FDNY Ambulance',
 };
 
 export const TAXI = 0xf0b323;
@@ -56,7 +57,7 @@ export class Ride {
   renewals = 0;
 
   /** face picks the clothes and looks of the stranger at the wheel. */
-  constructor(readonly kind: CarKind, readonly color: number, public occupant: Occupant = null, public face = 0) {}
+  constructor(readonly kind: CarKind, public color: number, public occupant: Occupant = null, public face = 0) {}
 
   hurt(amount: number): void {
     this.health = Math.max(0, this.health - amount);

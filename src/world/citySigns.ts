@@ -78,6 +78,8 @@ const DRAWN: Record<string, [w: number, h: number, Draw]> = {
   welcome: [1024, 420, plate('#0d4f8b', '#fff', all(words('Welcome to', 0.17, '#fff', 0.5, 0.22), words('BROOKLYN', 0.38, '#ffd34d', 0.5, 0.52), words('How sweet it is!', 0.16, '#fff', 0.5, 0.83)))],
   leaving: [1024, 420, plate('#0d4f8b', '#fff', all(words('Leaving Brooklyn', 0.27, '#fff', 0.5, 0.34), words('Fuhgeddaboudit', 0.27, '#ffd34d', 0.5, 0.7)))],
   arms: [1024, 190, plate('#17402c', null, all(words('HOUSTON ARMS', 0.52, '#e8cf8f', 0.5, 0.4), words('STUDIOS FOR RENT', 0.2, '#e8cf8f', 0.5, 0.82)))],
+  garage: [1024, 170, plate('#14161c', '#e3b02a', all(words('THIRTEENTH STREET GARAGE', 0.44, '#f6f1e2', 0.5, 0.38), words('REPAIRS · PAINT · NO QUESTIONS', 0.24, '#e3b02a', 0.5, 0.78)))],
+  hospital: [1024, 84, plate('#b3121f', null, words('ST. BRIGID HOSPITAL  ·  EMERGENCY', 0.62, '#fff', 0.5, 0.54))],
   pier: [1024, 300, plate('#12263a', '#fff', all(words('PIER 36', 0.5, '#fff', 0.5, 0.4), words('EAST RIVER · NO SWIMMING', 0.17, '#9fc4dd', 0.5, 0.8)))],
   tunnel: [1024, 200, plate('#151a1f', null, words('LIGHTS ON IN TUNNEL', 0.5, '#ffb52e'))],
 };

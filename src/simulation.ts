@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { overWater } from './world/places';
+import { GARAGE, STANDS, overWater } from './world/places';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { MEET, VINCENT } from './mission/story';
@@ -17,7 +17,7 @@ import type { TrafficCar } from './traffic/trafficCar';
 import { clearLine } from './police/officer';
 import { distanceTo, exitBeside } from './vehicle/beside';
 import { Car, RIDE, ROLLING, type Pedals } from './vehicle/car';
-import type { Ride } from './vehicle/ride';
+import { Ride } from './vehicle/ride';
 import { Reputation } from './player/reputation';
 import { Arsenal, SPECS } from './weapons/arsenal';
 import { fly, type Shot } from './weapons/bullet';
@@ -95,6 +95,10 @@ export class Simulation {
   /** Those it doesn't guide, but has to lead people around. */
   private others: { walker: Walker; there: () => boolean }[];
   readonly shops: Shop[];
+  /** People who sell food on the street, in the order of STANDS. */
+  readonly sellers: Person[];
+  /** Head shots since the game began. */
+  heads = 0;
   /** Money taken at gunpoint this tick. */
   loot = 0;
   /** Bodies that hit the ground or a car this tick, 0 to 1. */
@@ -153,7 +157,8 @@ export class Simulation {
       const guests = shop.guests.map(() => new Person(world, walkers));
       return { plan: shop, clerk, guests, emptied: 0 };
     });
-    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, this.fare, ...this.gang];
+    this.sellers = STANDS.map(() => new Person(world, walkers));
+    this.everyone = [...this.sellers, ...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, this.fare, ...this.gang];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911), plan.shops);
     this.others = [
@@ -316,6 +321,7 @@ export class Simulation {
     this.keepShops(street);
     this.keepDana(street);
     this.keepFare(street);
+    this.keepSellers(street);
     this.keepGang(street);
     this.throwPunches();
     this.runDown();
@@ -458,6 +464,7 @@ export class Simulation {
       } else if (person) {
         const alive = person.body.health > 0;
         person.shot(way, harm, player);
+        if (head && i === 0) this.heads++;
         shotSomeone = true;
         if (alive && person.body.health <= 0) this.reputation.did('killing');
         else if (alive && i === 0) this.reputation.did('shooting');
@@ -627,6 +634,36 @@ export class Simulation {
     });
   }
 
+  /** They are at their carts whenever the player comes by. */
+  private keepSellers(street: Street): void {
+    const at = this.driving ? this.car.position : this.player.feet;
+    this.sellers.forEach((p, i) => {
+      const spot = STANDS[i]!;
+      const away = Math.hypot(at.x - spot.x, at.z - spot.z);
+      if (!p.active) {
+        if (away < 95 && away > 30) {
+          p.appear(41 + i * 5, new Vector3(spot.x, 0.25, spot.z));
+          p.body.heading = spot.heading;
+        }
+        return;
+      }
+      if (away > 110) return p.vanish();
+      const far = Math.hypot(p.body.feet.x - spot.x, p.body.feet.z - spot.z);
+      if (away > 45 && (far > 1 || p.body.posture === 'out')) return p.vanish();
+      p.live(street, ({ body }) => {
+        if (far > 0.4) p.walkTo(spot.x, spot.z, WALK_SPEED);
+        else body.turnTo(away < 6 && !this.driving ? Math.atan2(at.x - body.feet.x, at.z - body.feet.z) : spot.heading);
+      });
+    });
+  }
+
+  /** The cart the player stands at, by its number, or -1. */
+  standInReach(): number {
+    const { player } = this;
+    if (this.driving || player.posture !== 'up') return -1;
+    return this.sellers.findIndex((p) => p.active && p.body.posture === 'up' && (p.state === 'walk' || p.state === 'look') && p.body.feet.distanceTo(player.feet) < 2.3);
+  }
+
   private keepShops(street: Street): void {
     const { player } = this;
     const at = this.driving ? this.car.position : player.feet;
@@ -722,6 +759,57 @@ export class Simulation {
     return true;
   }
 
+  /** The car the law is after, while the player is the law. */
+  outlaw: TrafficCar | null = null;
+  /** Someone the player may knock down without anyone minding. */
+  exempt: Player | null = null;
+
+  /** Somebody at a fair distance steps on it. */
+  pickOutlaw(): boolean {
+    const at = this.driving ? this.car.position : this.player.feet;
+    const fits = this.traffic.cars.filter((c) => c.state === 'driving' && !c.highway && !c.patrol && c.ride.kind !== 'cab' && c.position.y < 1 && c.health > 0.8).map((c) => ({ c, far: c.position.distanceTo(at) })).filter(({ far }) => far > 45 && far < 260);
+    fits.sort((a, b) => a.far - b.far);
+    const pick = fits[0]?.c;
+    if (!pick) return false;
+    this.stopOutlaw();
+    pick.reckless = true;
+    this.outlaw = pick;
+    return true;
+  }
+
+  stopOutlaw(): void {
+    if (!this.outlaw) return;
+    this.outlaw.reckless = false;
+    if (this.outlaw.ride.occupant === 'stranger' && this.outlaw.health < 0.6) this.people.leave(this.outlaw, false);
+    this.outlaw = null;
+  }
+
+  /** The car stays behind, and the player stands next to it. Theirs waits where it always does. */
+  surrender(): void {
+    const { car, player, place } = this;
+    if (this.driving) {
+      this.driving = false;
+      car.ride.occupant = null;
+      car.driver = null;
+    }
+    player.placeAt(new Vector3(GARAGE.x + 1.5, 0.3, GARAGE.front + 2.4));
+    player.heading = 0;
+    car.refit(new Ride('coupe', 0xb23a2e));
+    this.own = car.ride;
+    car.placeAt(place.car.x, 1, place.car.z, place.car.heading);
+  }
+
+  /** Has the player's own car brought around. False if there is no room near them. */
+  summon(): boolean {
+    const { car, player } = this;
+    if (this.driving || this.theft) return false;
+    const spot = this.traffic.roomNear(player.feet, 14, 60);
+    if (!spot) return false;
+    car.ride.locked = false;
+    car.placeAt(spot.x, 0.8, spot.z, spot.heading);
+    return true;
+  }
+
   /** The player is in a conversation: nobody starts or goes on with a fight. */
   talking = false;
 
@@ -749,11 +837,11 @@ export class Simulation {
         const alive = target.body.health > 0;
         target.punched(player, FIST);
         this.bounce();
-        this.reputation.did(alive && target.body.health <= 0 ? 'killing' : 'assault');
+        if (hit !== this.exempt) this.reputation.did(alive && target.body.health <= 0 ? 'killing' : 'assault');
         if (target.body.health < 0.7) target.body.wound(hit.feet.clone().add(new Vector3(Math.sin(hit.heading), 16.3, Math.cos(hit.heading)).multiplyScalar(0.1)), 0.06);
         this.alarm('brawl', hit.feet.clone());
         const seen = this.everyone.some((p) => p !== target && p.active && p.body.posture === 'up' && p.body.feet.distanceTo(hit.feet) < WITNESS && clearLine(this.world, p.body.feet, hit.feet));
-        if (seen && this.sinceAssault > 12) {
+        if (seen && this.sinceAssault > 12 && hit !== this.exempt) {
           this.sinceAssault = 0;
           this.police.report('assault', player.feet);
         }

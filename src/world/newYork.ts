@@ -3,7 +3,7 @@ import { DOOR } from '../life/home';
 import type { BlockBuilder } from './block';
 import { AVENUE, AVENUE_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } from './grid';
 import { BRICKS, FLOOR, SHOP } from './look';
-import { BRIDGE, BROOKLYN, HIGHWAY, HIGHWAY_LANES, LIMITS, PIER, RIVER, bridgeHalf, bridgeHeight } from './places';
+import { BRIDGE, BROOKLYN, HOSPITAL, HIGHWAY, HIGHWAY_LANES, LIMITS, PIER, RIVER, bridgeHalf, bridgeHeight } from './places';
 import { Random } from './random';
 import { THIN } from './solids';
 
@@ -421,6 +421,19 @@ function streetLife(b: BlockBuilder): void {
   for (const [x, z] of [[-78, 2], [78, -8], [-20, -33], [88.5, 96]] as const) {
     b.paint.add(x, 0.012, z, 0.8, 0.02, 0.8, 0x1c1c1e, { y: 0.4 });
     b.steam.push({ x, y: 0.05, z });
+  }
+  // The hospital: a canopy over the way in, and a cross that can be seen from far off.
+  {
+    const wall = -99 + 5 + 4.5;
+    b.boxes.stand(HOSPITAL.x, 3, wall - 1.6, 7, 0.3, 3.6, 0xd9dcdf);
+    b.boxes.stand(HOSPITAL.x, 3, wall - 3.42, 7, 0.55, 0.08, 0xb3121f);
+    for (const s of [-1, 1]) {
+      b.staves.stand(HOSPITAL.x + s * 3.2, CURB, wall - 3.2, 0.16, 2.9, 0.16, 0xc9cdd1);
+      b.post(HOSPITAL.x + s * 3.2, CURB, wall - 3.2, 0.18, 2.9);
+    }
+    b.boxes.stand(HOSPITAL.x, CURB, wall - 0.08, 3.2, 2.7, 0.14, 0x9fc3cf);
+    b.city.add('hospital', HOSPITAL.x, 3.28, wall - 3.47, 6.4, Math.PI);
+    b.glows.push({ x: HOSPITAL.x, y: CURB, z: wall - 2, bulb: 2.9, size: 12 });
   }
   b.city.add('subway', -38, 2.95, -27.2, 1.9, Math.PI);
 }

@@ -189,8 +189,8 @@ export class Traffic {
   }
 
   /** Room for one more car on a random lane that passes the test. */
-  private freeSpot(allowed: (x: number, z: number) => boolean, highway = false): { track: Track; s: number } | null {
-    for (let attempt = 0; attempt < 40; attempt++) {
+  private freeSpot(allowed: (x: number, z: number) => boolean, highway = false, tries = 40): { track: Track; s: number } | null {
+    for (let attempt = 0; attempt < tries; attempt++) {
       const track = this.rnd.pick(highway ? this.highway : this.lanes);
       const s = this.rnd.range(6, track.length - 12);
       const p = track.at(s, spot);
@@ -206,6 +206,18 @@ export class Traffic {
       if (clear) return { track, s };
     }
     return null;
+  }
+
+  /** An empty stretch of lane at this distance from a place. */
+  roomNear(at: Vector3, least: number, most: number): { x: number; z: number; heading: number } | null {
+    const place = this.freeSpot((x, z) => {
+      const far = Math.hypot(x - at.x, z - at.z);
+      return far > least && far < most && Math.abs(x) < 200;
+    }, false, 400);
+    if (!place) return null;
+    const p = place.track.at(place.s, spot);
+    // Close to the right-hand side, out of most people's way.
+    return { x: p.x - p.dz * 0.9, z: p.z + p.dx * 0.9, heading: Math.atan2(p.dx, p.dz) };
   }
 
   /**

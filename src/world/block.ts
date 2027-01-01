@@ -9,7 +9,7 @@ import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } 
 import type { SignalLamp, PropKind, PropPlan } from './props';
 import { CitySigns, screens } from './citySigns';
 import { buildNewYork, type Screen } from './newYork';
-import { BRIDGE, RIVER } from './places';
+import { BRIDGE, GARAGE, HOSPITAL, RIVER } from './places';
 import { createSteam, createWater } from './water';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
@@ -164,11 +164,22 @@ export class BlockBuilder {
         const front = cz + side * (HALF_Z - SIDEWALK);
         const z = front - (side * ROW_DEPTH) / 2;
         const end = HALF_X - SIDEWALK;
+        /** Cars come in and out here. */
+        const gateway = (x: number) => i === 0 && j === -1 && side === 1 && Math.abs(x - GARAGE.x) < 6;
         let tallest = 0;
         for (let x = -end; x < end - 1;) {
           let width = deco.range(3, 6.4);
           width = Math.round(width) * BAY;
           if (end - x - width < 8) width = end - x;
+          if (i === 0 && j === -1 && side === 1) {
+            // Between the houses stands the garage.
+            if (x === -end) width = GARAGE.x - 6 + end;
+            else if (Math.abs(x - GARAGE.x + 6) < 0.01) {
+              this.garage(front);
+              x += 12;
+              continue;
+            }
+          }
           const floors = low ? deco.int(2, 4) : near ? deco.int(3, 7) : deco.chance(0.3) ? deco.int(10, 22) : deco.int(4, 9);
           const top = SHOP + floors * FLOOR;
           const brick = deco.pick(BRICKS);
@@ -186,11 +197,52 @@ export class BlockBuilder {
           tallest = Math.max(tallest, top);
           x += width;
         }
-        this.block(cx, 0, z, 2 * end, tallest, ROW_DEPTH);
-        if (Math.abs(j) <= 1) for (let x = -end + 6; x < end; x += 14) this.tree(cx + x, cz + side * (HALF_Z - 0.8));
-        for (const x of [-46.5, -18.5, 9.5, 37.5]) if (cx + x < BRIDGE.up - 4 || Math.abs(cz + side * HALF_Z - BRIDGE.z) > 12) this.streetLamp(cx + x, cz + side * (HALF_Z - 0.8), side > 0 ? 0 : Math.PI);
+        if (i === 0 && j === -1 && side === 1) {
+          const { x: gx, half, high, deep } = GARAGE;
+          this.block((gx - half - end) / 2, 0, z, gx - half + end, tallest, ROW_DEPTH);
+          this.block((gx + half + end) / 2, 0, z, end - gx - half, tallest, ROW_DEPTH);
+          this.block(gx, high, z, half * 2, tallest - high, ROW_DEPTH);
+          this.block(gx, 0, front - (deep + ROW_DEPTH) / 2, half * 2, high, ROW_DEPTH - deep);
+        } else this.block(cx, 0, z, 2 * end, tallest, ROW_DEPTH);
+        if (Math.abs(j) <= 1) for (let x = -end + 6; x < end; x += 14) if (!gateway(cx + x)) this.tree(cx + x, cz + side * (HALF_Z - 0.8));
+        for (const x of [-46.5, -18.5, 9.5, 37.5]) if (!gateway(cx + x) && (cx + x < BRIDGE.up - 4 || Math.abs(cz + side * HALF_Z - BRIDGE.z) > 12)) this.streetLamp(cx + x, cz + side * (HALF_Z - 0.8), side > 0 ? 0 : Math.PI);
       }
     }
+  }
+
+  /** Repairs, paint, and no questions: a house whose ground floor is one big open room. */
+  private garage(front: number): void {
+    const { x, half, high, deep } = GARAGE;
+    const top = SHOP + 3 * FLOOR;
+    const back = front - deep;
+    const middle = front - deep / 2;
+    this.box('facade_dark').stand(x, SHOP, front - ROW_DEPTH / 2, 11.98, top - SHOP, ROW_DEPTH, 0xffffff);
+    for (const s of [-1, 1]) this.box('stone').stand(x + s * (half + 1.25), 0, front - ROW_DEPTH / 2, 2.5, SHOP, ROW_DEPTH + 0.1, 0x8a8f96);
+    this.box('stone').stand(x, high, front - ROW_DEPTH / 2, half * 2, SHOP - high, ROW_DEPTH + 0.1, 0x8a8f96);
+    this.boxes.stand(x, top - 0.1, front, 12, 0.75, 0.55, 0x2a2622);
+    this.boxes.stand(x, top, front - ROW_DEPTH / 2, 11.9, 0.06, ROW_DEPTH - 0.1, 0x3a3733);
+    const room = this.box('indoor');
+    room.stand(x, CURB - 0.02, middle, half * 2, 0.03, deep, 0x4a4d50);
+    room.stand(x, high - 0.05, middle, half * 2, 0.05, deep, 0x55585c);
+    room.stand(x, CURB, back + 0.03, half * 2, high, 0.05, 0x8d9196);
+    for (const s of [-1, 1]) {
+      room.stand(x + s * (half - 0.03), CURB, middle, 0.05, high, deep, 0x8d9196);
+      room.stand(x + s * (half - 0.05), CURB, middle, 0.06, 1.1, deep, 0xb5432f);
+      // Posts painted black and yellow, for those who can't drive straight.
+      for (let k = 0; k < 5; k++) this.boxes.stand(x + s * (half + 0.12), CURB + k * 0.3, front + 0.16, 0.26, 0.3, 0.26, k % 2 ? 0x15161a : 0xe3b02a);
+      this.post(x + s * (half + 0.12), CURB, front + 0.16, 0.3, 1.5);
+    }
+    for (const z of [front - 3, front - 7, front - 11]) for (const s of [-1, 1]) this.lights.add(x + s * 1.7, high - 0.1, z, 0.16, 0.04, 2.6, new Color(4, 4.3, 4.6));
+    // Along the walls: a bench, drawers, tires and paint.
+    room.stand(x - 1.4, CURB, back + 0.45, 3.4, 0.95, 0.75, 0x6e5236);
+    room.stand(x + 2, CURB, back + 0.4, 1.2, 1.15, 0.6, 0xa8261c);
+    for (let k = 0; k < 4; k++) this.boxes.stand(x + 2, CURB + 0.14 + k * 0.25, back + 0.71, 1.05, 0.03, 0.02, 0xd7d9dc);
+    for (let k = 0; k < 4; k++) this.staves.stand(x - half + 0.5, CURB + k * 0.22, back + 2.6, 0.68, 0.21, 0.68, 0x141517);
+    for (const [k, color] of [0xc0281f, 0x1f62b8, 0xe2b13c, 0x2f8a4f, 0xe9e6df].entries()) this.staves.stand(x - 2.7 + k * 0.5, CURB + 0.95, back + 0.5, 0.26, 0.3, 0.26, color);
+    for (const s of [-1, 1]) this.paint.stand(x + s * 1.5, CURB + 0.012, middle, 0.12, 0.02, deep - 3, 0xe3b02a);
+    this.block(x, CURB, back + 0.45, half * 2, 1.2, 0.8, THIN);
+    this.city.add('garage', x, SHOP + 0.62, front + 0.12, 7.6, 0);
+    this.glows.push({ x, y: CURB, z: front + 1.6, bulb: 4.9, size: 11 });
   }
 
   /** A lamp at the curb that can be knocked over. yaw 0 reaches out toward +z. */
@@ -682,6 +734,10 @@ export class BlockBuilder {
         if (rnd.chance(0.6)) this.car(side * (HALF_X + 1.3), z, true, color());
       }
     }
+    // The last places before the avenue belong to the precinct.
+    this.parked = this.parked.filter((p) => p.z < 0 || p.x > -52 || p.x < -66);
+    // For those who mean to work: an ambulance at the hospital, and a patrol car by the precinct.
+    this.parked.push({ x: HOSPITAL.x - 6, z: HOSPITAL.z - 2, heading: Math.PI / 2, kind: 'ambulance', color: 0xf2f2ee }, { x: -61, z: HALF_Z + 1.25, heading: Math.PI / 2, kind: 'police', color: 0xdfe3e8 });
   }
 }
 

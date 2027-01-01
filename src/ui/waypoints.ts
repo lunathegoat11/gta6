@@ -35,7 +35,8 @@ export class Waypoints {
       let [x, y] = [p.x * w * 0.5, -p.y * h * 0.5];
       if (behind) [x, y] = [-x, Math.abs(y) + h];
       // Pulled in along the line to the middle, so that the edge it sits on is the way to turn.
-      const [mx, my] = [w / 2 - RIM, h / 2 - RIM];
+      // The text along the bottom is left in peace.
+      const [mx, my] = [w / 2 - RIM, h / 2 - (y > 0 ? Math.max(RIM, h * 0.25) : RIM)];
       const out = Math.max(Math.abs(x) / mx, Math.abs(y) / my);
       const off = out > 1;
       if (off) [x, y] = [x / out, y / out];

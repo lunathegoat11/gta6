@@ -1,10 +1,11 @@
+import { GARAGE } from '../world/places';
 import type { CarKind } from '../vehicle/ride';
 import type { Script, Story } from './dialogue';
 
 /** Where things happen, in metres. */
 export const MEET = { x: -40, z: 24 };
 export const DROP = { x: 302, z: 100 };
-export const GARAGE = { x: -48, z: -33 };
+export { GARAGE };
 export const VINCENT = { x: -30.9, z: 19.1 };
 export const MEET_REACH = 3.2;
 
@@ -132,7 +133,7 @@ export const SCRIPT: Script = {
     next: 'porsche2',
   },
   porsche2: {
-    who: 'Dana', line: 'A client wants a Porsche 911. The color does not matter, the scratches do. There is a garage on the street behind this block.',
+    who: 'Dana', line: 'A client wants a Porsche 911. The color does not matter, the scratches do. There is a garage on 13th Street, right behind this block. The door will be open.',
     choices: [
       { text: 'One Porsche, no scratches.', to: 'porsche_go' },
       { text: 'What if somebody is sitting in it?', to: 'porsche_ask' },
@@ -141,7 +142,7 @@ export const SCRIPT: Script = {
   porsche_ask: { who: 'Dana', line: 'Then ask nicely. Once.' },
   porsche_go: { who: 'Dana', line: 'They are easy to hear and hard to stop. Watch the road.' },
   garage: {
-    who: 'You', line: 'The door of the garage goes up. The keys are warm. It really is a beautiful car.',
+    who: 'You', line: 'The door comes down behind me. The keys are warm. It really is a beautiful car.',
     choices: [
       { text: 'Leave the keys in it.', to: 'garage_give', do: trust(1) },
       { text: 'Keep the car.', to: 'garage_keep', do: ({ memory }) => { memory.keptCar = 1; memory.trust -= 2; } },
