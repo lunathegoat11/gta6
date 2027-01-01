@@ -104,6 +104,11 @@ export class Mission {
     return s?.kind === 'bring' && !(this.scene.inCar && this.scene.car.kind === s.car) ? s.car : null;
   }
 
+  /** Vincent and his men are to be dealt with. */
+  get fighting(): boolean {
+    return this.doing?.kind === 'kill';
+  }
+
   /** The player is to go to the clerk. */
   get atClerk(): boolean {
     const s = this.doing;

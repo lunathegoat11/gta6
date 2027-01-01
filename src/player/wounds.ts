@@ -1,4 +1,4 @@
-import { DoubleSide, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { Color, DoubleSide, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import type { Body } from './bodies';
 
 export const MOST = 8;
@@ -45,8 +45,30 @@ const DYE = /* glsl */ `
     else diffuseColor.rgb = mix(diffuseColor.rgb, uDyes[2].rgb * clamp(0.75 + light * 2.0, 0.5, 1.2), uDyes[2].a * (1.0 - smoothstep(0.35, 0.5, light)));
   }`;
 
+/** The beat, 0 to 1, for everything on stage that glows. */
+export const pulse = { value: 0 };
+
+/** A metallic jacket, dark pants, and tubes of light along the zip, the cuffs, the shoulders and down the legs. */
+const STAGE = /* glsl */ `
+  float tube = 0.0;
+  if (vMapUv.x < 0.6667) {
+    float light = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+    float arm = abs(vRest.x);
+    float front = step(0.0, vRest.z);
+    if (vRest.y > 0.93 && arm < 0.66) {
+      diffuseColor.rgb = uStage[0] * (0.34 + 0.5 * clamp(light / 0.03, 0.3, 1.4));
+      onStage = 1.0;
+      tube = max(1.0 - smoothstep(0.006, 0.013, abs(arm - 0.635)), 1.0 - smoothstep(0.006, 0.013, abs(arm - 0.33)));
+      if (arm < 0.2) tube = max(tube, max(front * (1.0 - smoothstep(0.005, 0.011, abs(arm - 0.055))), 1.0 - smoothstep(0.006, 0.013, abs(vRest.y - 0.965))));
+    } else if (vRest.y > 0.1) {
+      diffuseColor.rgb = vec3(0.012, 0.012, 0.016) * (0.6 + 9.0 * light);
+      tube = 1.0 - smoothstep(0.005, 0.011, abs(vRest.z + 0.005)) ;
+      tube *= step(0.085, arm);
+    }
+  }`;
+
 /** Clothes that can soak up blood. Every person has their own, but the graphics card sees one program. */
-export function clothes(body?: Body, seated = false): { material: MeshStandardMaterial; stains: Vector4[]; dyes: Vector4[]; face: Vector2 } {
+export function clothes(body?: Body, seated = false, stage?: { jacket: number; glow: number }): { material: MeshStandardMaterial; stains: Vector4[]; dyes: Vector4[]; face: Vector2 } {
   /** How far the eyes are shut and the mouth is open, 0 to 1. */
   const face = new Vector2();
   const stains = Array.from({ length: MOST }, () => new Vector4(0, -9, 0, 0));
@@ -58,6 +80,10 @@ export function clothes(body?: Body, seated = false): { material: MeshStandardMa
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uStains'] = { value: stains };
     shader.uniforms['uDyes'] = { value: dyes };
+    if (stage) {
+      shader.uniforms['uStage'] = { value: [new Color(stage.jacket), new Color(stage.glow)] };
+      shader.uniforms['uPulse'] = pulse;
+    }
     shader.uniforms['uFace'] = { value: face };
     if (body) shader.uniforms['uSkull'] = { value: new Vector4(...body.face.eye, ...body.face.jaw) };
     if (body) shader.uniforms['uClose'] = { value: body.face.close };
@@ -76,10 +102,11 @@ export function clothes(body?: Body, seated = false): { material: MeshStandardMa
         varying vec3 vRest;
         uniform vec4 uStains[${MOST}];
         uniform vec4 uDyes[3];
+        ${stage ? 'uniform vec3 uStage[2]; uniform float uPulse; float onStage = 0.0;' : ''}
         float soaked = 0.0;
         float ragged(vec3 p) { return sin(p.x * 61.0 + p.y * 23.0) * sin(p.y * 47.0 - p.z * 31.0) * sin(p.z * 71.0 + p.x * 17.0); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        ${body ? DYE : ''}
+        ${body ? (stage ? STAGE : DYE) : ''}
         for (int i = 0; i < ${MOST}; i++) {
           vec4 s = uStains[i];
           if (s.w <= 0.0) continue;
@@ -88,8 +115,10 @@ export function clothes(body?: Body, seated = false): { material: MeshStandardMa
           soaked = max(soaked, 1.0 - smoothstep(0.55, 1.0, length(d) / s.w + ragged(vRest) * 0.3));
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.005, 0.006), vec3(0.055, 0.001, 0.002), soaked), soaked * 0.94);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, soaked);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, soaked);' + (stage ? '\nroughnessFactor = mix(roughnessFactor, 0.3, onStage);' : ''))
+      .replace('#include <metalnessmap_fragment>', stage ? '#include <metalnessmap_fragment>\nmetalnessFactor = onStage * 0.85;' : '#include <metalnessmap_fragment>')
+      .replace('#include <emissivemap_fragment>', stage ? '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uStage[1] * tube * (0.7 + 3.6 * uPulse);' : '#include <emissivemap_fragment>');
   };
-  material.customProgramCacheKey = () => (body ? (seated ? 'seated' : 'realistic') : 'clothes');
+  material.customProgramCacheKey = () => (body ? (stage ? 'stage' : seated ? 'seated' : 'realistic') : 'clothes');
   return { material, stains, dyes, face };
 }

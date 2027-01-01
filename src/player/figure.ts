@@ -85,7 +85,7 @@ export class Figure {
   constructor(look: Look) {
     const body = bodies.get(look.body);
     this.size = (body ? 1 : SCALE) * look.tall;
-    this.cloth = clothes(body);
+    this.cloth = clothes(body, false, body ? look.stage : undefined);
     if (body) {
       this.hips = body.joints[0]!;
       this.legs = this.hips.y / REST[0]!.y;

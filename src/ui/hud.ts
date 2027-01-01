@@ -38,6 +38,11 @@ export function addHud(root: HTMLElement) {
   const cross = add('cross');
   cross.innerHTML = '<i></i><i></i><i></i><i></i>';
   cross.hidden = true;
+  const sleep = add('blackout sleep');
+  sleep.textContent = 'Lights out';
+  const glass = add('glass');
+  glass.hidden = true;
+  glass.innerHTML = '<span></span><div><i></i></div>';
   const pain = add('pain');
   let shownPain = 0;
   const busted = add('busted');
@@ -119,6 +124,19 @@ export function addHud(root: HTMLElement) {
         return b;
       });
       dialogue.replaceChildren(el('b', box.who, 'who'), el('p', box.line), ...(answers.length ? answers : [el('small', 'E  Continue')]));
+    },
+    /** Eyes shut: passed out. */
+    setSleep(on: boolean): void {
+      sleep.classList.toggle('on', on);
+    },
+    /** How drunk the player is, 0 to 1, and what that is called. */
+    setDrunk(level: number, name: string): void {
+      if (glass.hidden !== !name) glass.hidden = !name;
+      if (!name) return;
+      const label = glass.firstElementChild as HTMLElement;
+      if (label.textContent !== name) label.textContent = name;
+      (glass.querySelector('i') as HTMLElement).style.transform = `scaleX(${level.toFixed(2)})`;
+      glass.classList.toggle('far', level > 0.75);
     },
     /** What came of a job, large, for a moment. */
     setResult(result: { ok: boolean; title: string; text: string } | null): void {

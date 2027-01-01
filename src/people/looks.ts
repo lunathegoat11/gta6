@@ -2,6 +2,8 @@ export interface Look {
   coat: number; shirt: number; skin: number; pants: number; hair: number; shoes: number;
   /** Which realistic body they have, by its name in public/models/people.json. */
   body: string;
+  /** On stage: the color of the metallic jacket, and of the tubes of light sewn onto it. */
+  stage?: { jacket: number; glow: number };
   /** New clothes over the ones the body came with: a color each, or nothing. */
   dyed?: { top?: number; pants?: number; shoes?: number };
   hat: boolean;
@@ -81,4 +83,12 @@ const DANA_LOOK = person('Female_Adult_07', 0x3a2420, 0x7a2530, 0xd8ab88, 0x5f78
 export const GANG = 3100;
 const GANG_LOOKS = [person('Business_Male_04', 0x3a3a3c, 0x55585c, 0xd8ab88, 0x232326, 0xc99a78, 0x0c0c0d, 1.02), person('Business_Male_01', 0x0b0c0e, 0xe9e6df, 0xd0a282, 0x0d0e11, 0x1c1410, 0x0a0a0b, 1.05)];
 
-export const strangerLook = (face: number): Look => (face >= GANG ? GANG_LOOKS[Math.min(1, face - GANG)]! : face === DANA ? DANA_LOOK : face >= 2000 ? CLUB[(face - 2000) % CLUB.length]! : STRANGERS[face % STRANGERS.length]!);
+/** The stage crew: three people, one act. */
+export const STAGE_CREW = 2100;
+const CREW: Look[] = [
+  { ...person('Female_Adult_12', 0xb9bcc6, 0x15161a, 0xe3bd9f, 0x17181c, 0x5a2a1c, 0xe9e6df, 0.98, 'long'), stage: { jacket: 0xc9ccd6, glow: 0xff2fb0 } },
+  { ...person('Male_Adult_04', 0xd0a03a, 0x15161a, 0x8a5a3c, 0x17181c, 0x15100c, 0xe9e6df, 1.02), stage: { jacket: 0xe0ac3a, glow: 0x2fe8ff } },
+  { ...person('Male_Adult_10', 0x8f7bd8, 0x15161a, 0xd0a282, 0x17181c, 0x0f0d0b, 0xe9e6df, 1), stage: { jacket: 0x9a86ea, glow: 0x7dff3a } },
+];
+
+export const strangerLook = (face: number): Look => (face >= STAGE_CREW && face < STAGE_CREW + 3 ? CREW[face - STAGE_CREW]! : face >= GANG ? GANG_LOOKS[Math.min(1, face - GANG)]! : face === DANA ? DANA_LOOK : face >= 2000 ? CLUB[(face - 2000) % CLUB.length]! : STRANGERS[face % STRANGERS.length]!);

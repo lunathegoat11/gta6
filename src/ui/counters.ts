@@ -1,3 +1,4 @@
+import { ENOUGH } from '../player/drink';
 import type { Player } from '../player/player';
 import { GARMENTS, type Wardrobe } from '../player/wardrobe';
 import { GUNS, SPECS, type Arsenal, type Gun } from '../weapons/arsenal';
@@ -15,9 +16,13 @@ const FOOD = [
 ];
 const DRINKS = [
   { name: 'Water', note: 'Clears the head', price: 4, health: 0.05, booze: -0.5, color: 0x9ec7dd },
-  { name: 'Heineken', note: 'Cold', price: 9, health: 0.05, booze: 0.16, color: 0x1f7a35 },
-  { name: "Jack Daniel's", note: 'Straight', price: 14, health: 0.05, booze: 0.3, color: 0x9a5a1c },
-  { name: 'Hennessy', note: 'For those who had a good day', price: 22, health: 0.05, booze: 0.36, color: 0x7a3010 },
+  { name: 'Heineken', note: 'Cold, in the bottle', price: 9, health: 0.03, booze: 0.14, color: 0x1f7a35 },
+  { name: 'Modelo with lime', note: 'Goes down easy', price: 9, health: 0.03, booze: 0.14, color: 0xd6a832 },
+  { name: 'Patrón shot', note: 'Salt, lime, regret', price: 12, health: 0, booze: 0.24, color: 0xe6dfc4 },
+  { name: "Jack Daniel's", note: 'Straight', price: 14, health: 0, booze: 0.26, color: 0x9a5a1c },
+  { name: 'Vodka Red Bull', note: 'For dancing', price: 16, health: 0.05, booze: 0.24, color: 0xd9b84a },
+  { name: 'Hennessy', note: 'For those who had a good day', price: 22, health: 0, booze: 0.3, color: 0x7a3010 },
+  { name: 'Long Island Iced Tea', note: 'Five kinds of trouble in one glass', price: 24, health: 0, booze: 0.48, color: 0x6a2c14 },
 ];
 
 export interface Customer {
@@ -29,6 +34,8 @@ export interface Customer {
   dressed(): void;
   /** Something with alcohol, or water. */
   drank(booze: number): void;
+  /** How much of it is in them already. */
+  had(): number;
   /** Money changed hands, or didn't. */
   paid(did: boolean): void;
 }
@@ -99,10 +106,13 @@ export function counterOf(kind: ShopPlan['kind'], c: Customer): Counter {
     offers: () => goods.map((g) => ({ ...g, tag: 'buy' })),
     buy: (i) => {
       const g = goods[i]!;
+      if ('booze' in g && (g.booze as number) > 0 && c.had() >= ENOUGH) return 'You have had enough, friend. Have a water.';
       if (!pay(g.price)) return POOR;
       player.health = Math.min(1, player.health + g.health);
       if ('booze' in g) c.drank(g.booze as number);
-      return bar ? 'Cheers.' : 'Have a good one.';
+      if (!bar) return 'Have a good one.';
+      const had = c.had();
+      return had > 0.75 ? 'Last one. I mean it.' : had > 0.45 ? 'Slow down a little.' : 'Cheers.';
     },
   };
 }

@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, PlaneGeometry } from 'three';
 import { BRICKS, FLOOR, SHOP, type Brick, type Look } from './look';
+import { STAGE_CREW } from '../people/looks';
 import { CAMERA_ONLY, SOLID, THIN, type Solid } from './solids';
 import type { ParkedPlan } from '../traffic/traffic';
 import { TAXI } from '../vehicle/ride';
@@ -482,7 +483,7 @@ class BlockBuilder {
     this.furnish('booth', x + wall, back + 12.6, -Math.PI / 2, 2, 1, 0.75);
     const floor = { x: x - 0.75, z: back + 6, width: 5.6, depth: 5 };
     const guests: Guest[] = [{ x, z: back + 0.45, y: STAGE, heading: 0, does: 'dance', face: CLUB_FACES }, { x: x + 1.75, z: front + 1.15, y: 0, heading: 0, does: 'guard', face: CLUB_FACES + 1 }];
-    for (const i of [-1, 0, 1]) guests.push({ x: x + i * 1.9, z: back + 2.1, y: STAGE, heading: 0, does: 'hiphop', face: CLUB_FACES + 2 });
+    for (const i of [-1, 0, 1]) guests.push({ x: x + i * 1.9, z: back + 2.1, y: STAGE, heading: 0, does: 'hiphop', face: STAGE_CREW + i + 1 });
     for (let i = 0; i < 9; i++) {
       guests.push({
         x: floor.x - 1.95 + (i % 3) * 1.9 + this.deco.range(-0.3, 0.3), z: floor.z - 1.6 + Math.floor(i / 3) * 1.5 + this.deco.range(-0.25, 0.25), y: 0,
