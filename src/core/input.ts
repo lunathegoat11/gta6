@@ -2,7 +2,7 @@ import { Vector2 } from 'three';
 
 const KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'KeyT', 'Space', 'ShiftLeft', 'ShiftRight',
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyO', 'KeyN', 'KeyJ', 'Enter', 'KeyM', 'KeyX', 'Tab',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyO', 'KeyN', 'KeyJ', 'Enter', 'KeyM', 'KeyX', 'Tab', 'KeyP', 'KeyC', 'KeyV', 'KeyG', 'Escape', 'Backspace',
 ] as const;
 /** Asking about a key that isn't in the list above is a type error, not a key that never works. */
 type GameKey = (typeof KEYS)[number];
@@ -55,7 +55,11 @@ export class Input {
       if (e.button === 2) this.sights = false;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    document.addEventListener('pointerlockchange', () => (this.trigger = this.sights = false));
+    document.addEventListener('pointerlockchange', () => {
+      this.trigger = this.sights = false;
+      if (!this.locked && !this.letGo) this.escaped = true; // the browser keeps the Escape key itself
+      this.letGo = false;
+    });
     canvas.addEventListener('pointercancel', () => (this.dragging = false));
     canvas.addEventListener('click', () => {
       if (!this.locked) void this.capture();
@@ -75,8 +79,24 @@ export class Input {
     );
   }
 
-  private get locked(): boolean {
+  get locked(): boolean {
     return document.pointerLockElement === this.canvas;
+  }
+
+  /** The player pressed Escape while the game had the mouse. */
+  private escaped = false;
+  private letGo = false;
+  takeEscape(): boolean {
+    const e = this.escaped;
+    this.escaped = false;
+    return e;
+  }
+
+  /** Gives the mouse back, for menus. */
+  release(): void {
+    if (!this.locked) return;
+    this.letGo = true;
+    document.exitPointerLock();
   }
 
   /** Takes the mouse. Browsers allow it only right after a click or a key. */

@@ -9,7 +9,7 @@ import { trafficScene } from './trafficScene';
 
 /** A world made of nothing but what the missions ask about. */
 class Pretend implements Scene {
-  x = 0; z = 0; inCar = false; stars = 0; down = false; busted = false; cash = 1000; armed = true; enemies = 0; calls = 0; sold = 0;
+  x = 0; z = 0; inCar = false; stars = 0; health = 1; down = false; busted = false; cash = 1000; armed = true; enemies = 0; calls = 0; sold = 0;
   car = { x: 0, z: 0, speed: 0, health: 1, burning: false, kind: 'sedan' };
   close: Voice | null = null;
   near(who: Voice) { return who === this.close; }

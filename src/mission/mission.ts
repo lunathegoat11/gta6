@@ -6,7 +6,8 @@ export { DROP, MEET } from './story';
 export const DROP_REACH = 7;
 const STOPPED = 5; // metres per second
 const TOO_HOT = 3; // stars at which a delivery is off
-const SHOWN = 5; // seconds the result stays on screen
+const AGAIN = 12;
+const SHOWN = 6; // seconds the result stays on screen
 
 /** What a mission can see of the world and do to it. */
 export interface Scene extends Omit<Story, 'memory' | 'alert'> {
@@ -17,6 +18,8 @@ export interface Scene extends Omit<Story, 'memory' | 'alert'> {
   readonly inCar: boolean;
   readonly car: { x: number; z: number; speed: number; health: number; burning: boolean; kind: string };
   readonly stars: number;
+  /** The player's own, 0 to 1. */
+  readonly health: number;
   /** Knocked out for good, or under arrest. */
   readonly down: boolean;
   readonly busted: boolean;
@@ -32,7 +35,7 @@ export interface Scene extends Omit<Story, 'memory' | 'alert'> {
   handOver(): void;
 }
 
-export interface Result { ok: boolean; title: string; text: string }
+export interface Result { ok: boolean; title: string; text: string; name: string; rows?: { text: string; done?: boolean; value?: string }[] }
 
 /** Dana's jobs, one after the other. What was said and done in one shows up in the next. */
 export class Mission {
@@ -45,12 +48,21 @@ export class Mission {
   changes = 0;
   /** Who could be talked to right now. */
   offer: Voice | null = null;
+  /** Goes up every time a job begins. */
+  started = 0;
   private job: Job | null = null;
   private step = -1;
   private left = 0;
   private held = 0;
   private quality = 1;
   private shown = 0;
+  /** How this job is going, for the list at the end. */
+  private took = 0;
+  private noticed = 0;
+  private unhurt = true;
+  private worstCar = 1;
+  /** Seconds left in which a failed job can be taken up again at once. */
+  again = 0;
   /** The story as it was before this job, for when it has to be done again. */
   private before: Memory = { ...START };
 
@@ -78,14 +90,26 @@ export class Mission {
   get objective(): string {
     if (this.phase === 'talk') return '';
     const s = this.doing;
-    if (!s) return `${this.current.name}: find Dana next to the club`;
-    if (s.kind === 'drive') return `${s.text}: ${Math.ceil(this.left)} s`;
+    if (!s) return 'Talk to *y:Dana* next to the club';
     if (s.kind === 'heat') {
       const stars = s.stars(this.story);
-      return this.scene.stars < stars ? `Get ${stars} stars` : `${s.text}: ${Math.ceil(s.seconds - this.held)} s`;
+      return this.scene.stars < stars ? `Get *r:${stars} stars*` : s.text;
     }
     if (s.kind === 'kill') return `${s.text}: ${this.scene.enemies} left`;
     return 'text' in s ? s.text : '';
+  }
+
+  /** Seconds left, if somebody is counting. */
+  get timer(): number | null {
+    const s = this.doing;
+    if (this.phase !== 'work' || !s) return null;
+    if (s.kind === 'drive') return this.left;
+    return s.kind === 'heat' && this.scene.stars >= s.stars(this.story) ? s.seconds - this.held : null;
+  }
+
+  /** Walks away from the job. */
+  quit(): void {
+    if (this.phase !== 'idle') this.fail('You walked away');
   }
 
   /** Where to go, for the radar. */
@@ -115,6 +139,13 @@ export class Mission {
     return s?.kind === 'talk' && s.with === 'clerk';
   }
 
+  /** Takes up a failed job again. The player has to be with Dana. */
+  retry(): void {
+    this.result = null;
+    this.offer = 'dana';
+    this.speak();
+  }
+
   /** E was pressed. True if somebody starts to talk. */
   speak(): boolean {
     if (this.phase === 'talk' || !this.offer) return false;
@@ -122,6 +153,9 @@ export class Mission {
       this.job = this.current;
       this.before = { ...this.memory };
       this.step = -1;
+      this.again = this.took = this.noticed = 0;
+      this.unhurt = true;
+      this.worstCar = 1;
       this.open(this.job.intro);
     } else this.open((this.doing as Extract<Step, { kind: 'talk' }>).node);
     this.result = null;
@@ -132,6 +166,7 @@ export class Mission {
   pick(index = 0): void {
     if (!this.talk || this.talk.go(index)) return;
     this.talk = null;
+    if (this.step < 0) this.started++;
     this.phase = 'work';
     this.advance();
   }
@@ -163,14 +198,25 @@ export class Mission {
     if (job === JOBS[1] && !this.memory.keptCar) this.scene.handOver();
     this.scene.cash += pay;
     if (this.memory.job < JOBS.length) this.memory.job++;
-    this.finish({ ok: true, title: 'Job done', text: pay ? `$${pay.toLocaleString('en-US')}` : 'No money in it' });
+    const minutes = `${Math.floor(this.took / 60)}:${String(Math.floor(this.took % 60)).padStart(2, '0')}`;
+    this.finish({
+      ok: true, title: 'Mission passed', name: job.name, text: pay ? `$${pay.toLocaleString('en-US')}` : 'No money in it',
+      rows: [
+        { text: 'Time', value: minutes },
+        ...(job.steps.some((s) => s.kind === 'heat') ? [] : [{ text: 'Never noticed by the police', done: this.noticed === 0 }]),
+        { text: 'Not hurt', done: this.unhurt },
+        ...(job.steps.some((s) => s.kind === 'bring' || s.kind === 'drive') ? [{ text: 'Car without a scratch', done: this.worstCar > 0.97 }] : []),
+      ],
+    });
     if (job === JOBS[4] && this.memory.ending === 3) this.scene.alert(4);
   }
 
   private fail(why: string): void {
     this.memory = { ...this.before };
     this.scene.cast(false);
-    this.finish({ ok: false, title: 'Job failed', text: `${why}. Dana will give you another try` });
+    const { name } = this.job!;
+    this.finish({ ok: false, title: 'Mission failed', name, text: why });
+    this.again = AGAIN;
   }
 
   private finish(result: Result): void {
@@ -188,6 +234,13 @@ export class Mission {
     const { scene } = this;
     if (this.result && (this.shown -= TICK) <= 0) this.result = null;
     this.offer = null;
+    if (this.phase === 'idle') this.again = Math.max(0, this.again - TICK);
+    if (this.phase === 'work') {
+      this.took += TICK;
+      this.noticed = Math.max(this.noticed, scene.stars);
+      if (scene.health < 0.995) this.unhurt = false;
+      if (scene.inCar) this.worstCar = Math.min(this.worstCar, scene.car.health);
+    }
     if (this.phase === 'idle') {
       if (scene.stars === 0 && !scene.inCar && scene.near('dana')) this.offer = 'dana';
       return;

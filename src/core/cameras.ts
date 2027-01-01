@@ -59,7 +59,7 @@ export class FollowCamera {
   turn(input: Input): void {
     input.takeLook(this.delta);
     this.yaw -= this.delta.x * SPEED * settings.mouse * this.steady;
-    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse * this.steady, -1.25, 0.6);
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse * this.steady * (settings.invert ? -1 : 1), -1.25, 0.6);
     this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 2, 8);
   }
 
@@ -125,7 +125,7 @@ export class ChaseCamera {
     input.takeLook(this.delta);
     this.idle = this.delta.lengthSq() > 0 ? 0 : this.idle + dt;
     this.lookYaw -= this.delta.x * SPEED * settings.mouse;
-    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse, -1.2, 0.25);
+    this.pitch = MathUtils.clamp(this.pitch - this.delta.y * SPEED * settings.mouse * (settings.invert ? -1 : 1), -1.2, 0.25);
     this.wanted = MathUtils.clamp(this.wanted * Math.exp(input.takeScroll() * 0.001), 4.5, 12);
 
     // Follow partly where the car is going, partly where it points, so drifts show the car's side.

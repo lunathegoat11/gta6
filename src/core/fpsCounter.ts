@@ -11,9 +11,13 @@ export class FpsCounter {
   private lastPaint = 0;
 
   constructor(root: HTMLElement, private renderer: WebGLRenderer) {
-    this.el.className = 'hud fps';
+    this.el.className = 'fps';
     this.el.textContent = 'Measuring…';
     root.append(this.el);
+  }
+
+  show(on: boolean): void {
+    this.el.hidden = !on;
   }
 
   /** Forget old samples, e.g. after the tab was in the background. */

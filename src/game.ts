@@ -20,7 +20,13 @@ import { Waypoints, type Way } from './ui/waypoints';
 import { clearSave, readSave, writeSave } from './core/save';
 import { loadSettings, settings } from './core/settings';
 import { pulse } from './player/wounds';
-import { Options } from './ui/options';
+import { PauseMenu, type Paused } from './ui/pauseMenu';
+import { Phone } from './ui/phone';
+import { placeName, type Blip } from './ui/cityMap';
+import { Vigor } from './player/vigor';
+import { restoreStats, stats } from './core/stats';
+import { showProgress } from './ui/warning';
+import { route } from './police/streets';
 import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
@@ -75,7 +81,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   renderer.toneMappingExposure = 0.72;
 
   loadSettings();
+  showProgress(0.15);
   const [look] = await Promise.all([loadLook(renderer, SUN), loadBodies(renderer)]);
+  showProgress(0.6);
   const scene = new Scene();
   scene.background = look.sky;
   scene.environment = look.light;
@@ -139,24 +147,64 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const dropRing = marker(DROP, 0x4fc3f7);
   scene.add(meetRing, dropRing);
   let shownResult: typeof mission.result = null;
+  let startedShown = 0;
   let shownLine = '';
+  const heard: { who: string; line: string }[] = [];
   let pain = 0;
   let wasWell = 1;
 
   const camera = new PerspectiveCamera(62, 1, 0.15, 1700);
-  root.replaceChildren(renderer.domElement);
+
   const input = new Input(renderer.domElement);
   const follow = new FollowCamera(camera, world, FACING_WEST);
   const chase = new ChaseCamera(camera, world);
   const talkCamera = new TalkCamera(camera, world);
   const fly = new FlyCamera(camera);
+  // The title stays up until the first picture is ready behind it.
+  const gate = root.querySelector('.gate');
+  root.prepend(renderer.domElement);
   const counter = new FpsCounter(root, renderer);
   const hud = addHud(root);
   const radar = new Radar(root);
-  const options = new Options(root, () => sound.level(), () => {
-    forgetting = true;
-    clearSave();
-    location.reload();
+  const vigor = new Vigor();
+  /** A place picked on the map, and the way there by road. */
+  let goalSet: { x: number; z: number } | null = null;
+  let way: { x: number; z: number }[] = [];
+  let sinceWay = 9;
+  const paused = (): Paused => ({
+    cash: arsenal.cash, time: clockText(), day: `Day ${living.day}`, standing: sim.reputation.name, story: Math.min(5, mission.memory.job),
+    mission: work.job ? { name: 'At work', objective: work.objective } : { name: mission.current.name, objective: mission.objective }, heard,
+    at: { x: here().x, z: here().z, heading: sim.driving ? car.heading : player.heading }, blips: blips(), route: way, goal: goalSet,
+  });
+  const resume = () => {
+    pause.close();
+    hud.hide(false);
+    void input.capture();
+  };
+  const pause = new PauseMenu(root, {
+    setGoal: (at) => {
+      goalSet = at;
+      sinceWay = 9;
+      findWay(0);
+      pause.refresh(paused());
+      sound.click();
+    },
+    changed: () => {
+      sound.level();
+      counter.show(settings.fps);
+      resize();
+    },
+    resume,
+    quit: () => {
+      if (work.job) work.end();
+      else mission.quit();
+      resume();
+    },
+    startOver: () => {
+      forgetting = true;
+      clearSave();
+      location.reload();
+    },
   });
   const wheel = new GunWheel(root, arsenal, pictures);
   const shop = new ShopMenu(root, () => arsenal.cash);
@@ -230,7 +278,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const resize = () => {
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * settings.sharp);
     renderer.setSize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', resize);
@@ -322,6 +370,63 @@ export async function startGame(root: HTMLElement): Promise<void> {
     hud.flash(lost ? `You wake up outside. $${lost} is gone` : 'You wake up outside');
   };
 
+  const here = () => (sim.driving ? car.position : player.feet);
+  const clockText = () => '9:41';
+  const SHOPS = { guns: ['gun', '#7be495', 'Gun shop'], clothes: ['shirt', '#62b6ff', 'Clothes'], market: ['cart', '#ffc65c', 'Corner store'], club: ['drink', '#ff8fd0', 'Club and bar'] } as const;
+  /** Everything that has a mark on the map. */
+  const blips = (): Blip[] => {
+    const list: Blip[] = sim.shops.map(({ plan }) => ({ ...plan.door, icon: SHOPS[plan.kind][0], color: SHOPS[plan.kind][1], label: SHOPS[plan.kind][2] }));
+    list.push({ x: DOOR.x, z: DOOR.z, icon: 'home', color: living.home ? '#ffffff' : '#a4aaba', label: living.home ? 'Home' : 'Studio for rent' });
+    if (work.stop) list.push({ x: work.stop.x, z: work.stop.z, color: '#62b6ff' });
+    else if (!work.job) {
+      const goal = mission.mark;
+      const open = mission.phase === 'idle';
+      if (goal) list.push(open ? { x: goal.x, z: goal.z, color: '#ffc65c', icon: 'letter', label: 'Dana' } : { x: goal.x, z: goal.z, color: '#ffc65c' });
+      if (mission.atClerk) list.push({ ...sim.shops.find((q) => q.plan.kind === 'market')!.plan.door, color: '#ffc65c' });
+      if (mission.wants) for (const c of traffic.cars) if (c.ride.kind === mission.wants && c.state !== 'off' && !c.ride.burnt && !c.ride.locked) list.push({ x: c.position.x, z: c.position.z, color: '#62b6ff' });
+      if (mission.fighting) for (const g of sim.gang) if (g.active && g.body.health > 0) list.push({ x: g.body.feet.x, z: g.body.feet.z, color: '#ff4a5e' });
+    }
+    if (goalSet) list.push({ ...goalSet, color: '#ff5fae', icon: 'flag' });
+    return list;
+  };
+  /** The way by road to wherever the player is headed: to their own flag first, or else to where the job is. */
+  const findWay = (dt: number) => {
+    const at = here();
+    if (goalSet && Math.hypot(at.x - goalSet.x, at.z - goalSet.z) < 9) {
+      goalSet = null;
+      way = [];
+      hud.notify('Map', 'You have arrived');
+      sound.click();
+    }
+    if ((sinceWay += dt) < 0.5) return;
+    sinceWay = 0;
+    const to = goalSet ?? work.stop ?? (mission.phase === 'idle' ? null : mission.mark);
+    way = to && Math.hypot(to.x - at.x, to.z - at.z) > 14 ? [{ x: at.x, z: at.z }, ...route(at, to), { x: to.x, z: to.z }] : [];
+  };
+  const phone = new Phone(root, [
+    { name: 'Map', icon: 'flag', color: '#3fa7ff', open: () => {
+      stop('Map');
+      return null;
+    } },
+  ], () => clockText());
+  /** The phone takes the keys while it is out, except for the wheel and the pedals. */
+  const usePhone = () => {
+    if (input.takePress('KeyP')) {
+      phone.toggle();
+      sound.click();
+    }
+    if (!phone.open) return;
+    if (player.health <= 0 || shop.open || mission.talk) return phone.toggle(false);
+    const [x, y] = [Number(input.takePress('ArrowRight')) - Number(input.takePress('ArrowLeft')), Number(input.takePress('ArrowDown')) - Number(input.takePress('ArrowUp'))];
+    const keys = sim.driving ? [0, 0] : [Number(input.takePress('KeyD')) - Number(input.takePress('KeyA')), Number(input.takePress('KeyS')) - Number(input.takePress('KeyW'))];
+    if (x || y || keys[0] || keys[1]) phone.move(x || keys[0]!, y || keys[1]!);
+    if (input.takePress('KeyE') || input.takePress('Enter')) {
+      phone.pick();
+      sound.click();
+    }
+    if ((input.takePress('KeyQ') || input.takePress('Backspace')) && !phone.back()) phone.toggle(false);
+  };
+
   /** What the player is looking for, for the markers on the screen. */
   const spots = Array.from({ length: 4 }, () => new Vector3());
   const wanted = (): Way[] => {
@@ -354,6 +459,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const id = talk ? talk.at : '';
     if (id === shownLine) return;
     shownLine = id;
+    if (talk) heard.push({ who: talk.who, line: talk.line });
     hud.setDialogue(talk && { who: talk.who, line: talk.line, choices: talk.choices.map((c) => c.text) }, (i) => mission.pick(i));
     if (!talk) return void input.capture();
     const who = { Dana: sim.dana, Clerk: sim.shops.find((q) => q.plan.kind === 'market')!.clerk, Vincent: sim.gang[0]! }[talk.who];
@@ -361,7 +467,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   };
 
   const save = () => writeSave({
-    cash: arsenal.cash, guns: arsenal.pack(), armor: player.armor, ...wardrobe.pack(), guilt: sim.reputation.guilt, kills: sim.reputation.kills, memory: mission.phase === 'idle' ? mission.memory : mission.settled, life: living.pack(work.done),
+    cash: arsenal.cash, guns: arsenal.pack(), armor: player.armor, ...wardrobe.pack(), guilt: sim.reputation.guilt, kills: sim.reputation.kills, memory: mission.phase === 'idle' ? mission.memory : mission.settled, life: living.pack(work.done), stats: { ...stats },
   });
   /** While developing: where people can walk, and the crowd as Detour sees it. */
   let drawnWays: NavMeshHelper | null = null;
@@ -385,7 +491,6 @@ export async function startGame(root: HTMLElement): Promise<void> {
     wasDriving = sim.driving;
     if (sim.driving) {
       chase.start(car);
-      hud.flash(NAMES[car.ride.kind]);
     }
     else follow.reset(car.heading + Math.PI);
     if (!flying) hud.setMode(sim.driving ? 'drive' : 'walk');
@@ -399,7 +504,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const readControls = () => {
     const { right, forward } = input;
-    const active = !flying && !shop.open && !mission.talk && !options.open && asleep <= 0;
+    const active = !flying && !shop.open && !mission.talk && !phone.open && asleep <= 0;
     pedals.throttle = active ? forward : 0;
     pedals.steer = active ? -right : 0;
     pedals.handbrake = active ? input.down('Space') : mission.talk !== null;
@@ -409,7 +514,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const cos = Math.cos(follow.yaw);
     command.x = (right * cos - forward * sin) * scale;
     command.z = (-right * sin - forward * cos) * scale;
-    command.run = input.fast;
+    command.run = input.fast && !vigor.winded;
     if (active && !sim.driving && input.takePress('Space')) player.jump();
     if (drink.level > 0.04) {
       // Neither feet nor hands go quite where they are told.
@@ -438,9 +543,51 @@ export async function startGame(root: HTMLElement): Promise<void> {
     f.updateDown(who, drawn, drawnTurn, groundBelow(drawn, 0.5), dt);
   };
 
+  /** Opens the menu, which stops the world. */
+  const stop = (tab: 'Map' | 'Brief' = 'Map') => {
+    if (shop.open) shop.close();
+    phone.toggle(false);
+    input.release();
+    save();
+    hud.hide(true);
+    pause.show(paused(), tab);
+    sound.click();
+  };
   const update = (dt: number) => {
+    if (pause.open) {
+      if (input.takePress('Escape') || input.takePress('KeyM')) resume();
+      else if (input.takePress('Tab')) pause.turn(1);
+      input.takeEscape();
+      input.endFrame();
+      return;
+    }
+    if (input.takeEscape() && !shop.open && !mission.talk) stop('Map');
+    if (input.takePress('Escape')) {
+      if (phone.open) phone.toggle(false);
+      else if (shop.open) shop.close();
+      else if (!mission.talk) stop('Map');
+    }
+    if (input.takePress('KeyM') && !mission.talk) stop('Map');
+    if (pause.open) return;
+    usePhone();
+    if (input.takePress('KeyC') && player.health > 0) hud.setFocus(vigor.toggle());
+    if (input.takePress('KeyG')) hud.remind();
+    if (mission.again > 0 && player.health > 0 && !work.job && input.takePress('Enter')) {
+      // Straight back to Dana, with everything as it was.
+      hud.setFade(true);
+      mission.again = 0;
+      window.setTimeout(() => {
+        if (sim.driving) sim.leave();
+        sim.police.reset();
+        sim.theft = null;
+        player.placeAt(spot.set(MEET.x + 1.6, 0.25, MEET.z + 1.1));
+        player.health = 1;
+        follow.reset(FACING_WEST);
+        mission.retry();
+        hud.setFade(false);
+      }, 420);
+    }
     if (input.takePress('KeyH')) hud.toggleHelp();
-    if (input.takePress('KeyM')) hud.flash(sound.toggle() ? 'Sound off' : 'Sound on');
     if (input.takePress('KeyF')) {
       flying = !flying;
       hud.setMode(flying ? 'fly' : sim.driving ? 'drive' : 'walk');
@@ -468,11 +615,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (import.meta.env.DEV && input.takePress('KeyN')) showWays();
     drawnCrowd?.update();
-    if (input.takePress('KeyO')) {
-      options.toggle();
-      if (options.open) document.exitPointerLock();
-    }
-    if (!flying && !shop.open && !mission.talk && !options.open && input.takePress('KeyE')) {
+    if (!flying && !shop.open && !mission.talk && input.takePress('KeyE')) {
       if (mission.speak()) sound.click();
       else if (atHome()) {
         if (sim.police.stars > 0) hud.flash('Not with the police after you');
@@ -486,7 +629,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
             asleep = 3.4;
             hud.setSleep(true, 'Good night');
           } }));
-          document.exitPointerLock();
+          input.release();
         }
       }
       else if (counter) {
@@ -496,12 +639,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
           shop.show(counterOf(counter.plan.kind, customer));
           counter.clerk.body.speaking = 1.8;
           served = counter.clerk.body;
-          document.exitPointerLock();
+          input.release();
         }
       } else if (sim.driving) getOut();
       else sim.enter(pedals);
     }
-    if (mission.talk && !options.open) {
+    if (mission.talk) {
       const { choices } = mission.talk;
       const picked = (['Digit1', 'Digit2', 'Digit3', 'Digit4'] as const).findIndex((k) => input.takePress(k));
       if (choices.length === 0 && (input.takePress('KeyE') || input.takePress('Enter') || input.takePress('Space') || input.takeClick())) mission.pick();
@@ -519,8 +662,15 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const goal = mission.mark;
     dropRing.visible = goal === DROP || goal === GARAGE;
     if (goal && dropRing.visible) dropRing.position.set(goal.x, 2, goal.z);
-    hud.setObjective(work.objective || mission.objective);
-    hud.setLiving(living.settled ? living : null);
+    hud.setObjective(work.objective || mission.objective, flying || shop.open || mission.talk !== null || asleep > 0);
+    if (mission.timer !== null) hud.setTimer('Time left', mission.timer);
+    else if (work.job === 'courier') hud.setTimer('Food is hot for', work.left);
+    else if (work.aboard) hud.setTimer('Passenger', `${Math.round(work.comfort * 100)}% happy`);
+    else hud.setTimer('', null);
+    if (mission.started !== startedShown) {
+      startedShown = mission.started;
+      if (startedShown) hud.announce(mission.current.name, 'for Dana');
+    }
     player.heals = living.heals;
     if (!flying && !sim.driving && input.takePress('KeyR') && arsenal.reload()) sound.click(3);
     if (!flying && sim.driving && input.takePress('KeyR')) {
@@ -546,10 +696,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
       effects.stopWater();
     }
     const { driving } = sim;
+    vigor.tick(dt, !driving && player.posture === 'up' && player.actual.length() > 3.4);
+    hud.setFocus(vigor.focused);
     const stuck = driving && car.upsideDown && car.velocity.length() < STOPPED && !car.ride.burnt;
     const door = near && (near.ride.occupant ? 'E  Steal this car' : 'E  Get in');
     const talk = mission.offer && !driving ? `E  Talk to ${{ dana: 'Dana', clerk: 'the clerk', vincent: 'Vincent' }[mission.offer]}` : '';
-    hud.setPrompt(flying || shop.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : ''));
+    hud.setPrompt(mission.again > 0 && !work.job && player.health > 0 ? 'Press Enter to try again' : flying || shop.open || phone.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : ''));
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     follow.steady = follow.close > 0.5 ? 0.55 : 1;
     if (!flying && !driving && !wheel.open && !shop.open && !mission.talk) follow.turn(input);
@@ -560,7 +712,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (dead && dying === 0) sound.toll();
     dying = dead ? dying + dt : 0;
     renderer.domElement.classList.toggle('dying', dead);
-    unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : dead && dying < 2.4 ? 0.28 : 1); // the world waits while one chooses
+    unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : dead && dying < 2.4 ? 0.28 : vigor.pace); // the world waits while one chooses
     while (unspent >= TICK) {
       sim.talking = mission.talk !== null;
       sim.tick(command, pedals, trigger);
@@ -745,12 +897,21 @@ export async function startGame(root: HTMLElement): Promise<void> {
       save();
     }
     hud.setSpeed(sim.driving ? car.speed : null);
-    hud.setPocket(arsenal.cash, player.armed ? arsenal.rounds : null, arsenal.reloading > 0);
+    hud.setPocket(arsenal.cash, player.armed ? arsenal.rounds : null, arsenal.reloading > 0, arsenal.held ? pictures[arsenal.held] : '');
     const spread = arsenal.held ? (SPECS[arsenal.held].stray + arsenal.heat) * (trigger.aim ? 1 : 2.4) * (1 + player.actual.length() * 0.12) : 0;
-    hud.setCrosshair(player.armed && !flying && !shop.open && !mission.talk && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
-    hud.setHealth(car.health, player.health, player.armor);
+    hud.setCrosshair(player.armed && !flying && !shop.open && !mission.talk && !mission.result && !wheel.open && player.posture === 'up' ? 3 + spread * 620 : null, sim.onTarget);
+    const armed = player.armed || sim.police.stars > 0;
+    hud.showBars(wheel.open);
+    hud.setCar(car.health);
+    hud.setBar('health', player.health, !driving && (armed || player.health < 0.99));
+    hud.setBar('armor', player.armor > 0 ? player.armor : null, !driving && armed);
+    hud.setBar('stamina', driving ? null : vigor.stamina, vigor.stamina < 0.98);
+    hud.setBar('focus', vigor.focus, vigor.focused);
+    hud.setBar('food', living.settled ? living.food : null, living.food < 0.25);
+    hud.setBar('energy', living.settled ? living.energy : null, living.energy < 0.25);
+    hud.setBar('drink', drink.level > 0.02 ? drink.level : null, true);
+    hud.update();
     const slip = drink.update(dt, !sim.driving && player.posture === 'up' && player.actual.length() > 1);
-    hud.setDrunk(drink.level, drink.name);
     if (dead) drink.sober();
     if (slip === 'trips' && player.posture === 'up' && !mission.talk) player.stagger(spot.set(Math.cos(player.heading) * 2.4, 0, -Math.sin(player.heading) * 2.4).multiplyScalar(Math.random() < 0.5 ? 1 : -1), 0);
     if (slip === 'out' && !dead) passOut();
@@ -759,7 +920,13 @@ export async function startGame(root: HTMLElement): Promise<void> {
     trail(player);
     for (const { who } of others) if (who.active) trail(who.body);
     blood.update(dt);
-    hud.setWanted(sim.police.stars, sim.police.wanted.searching);
+    hud.setWanted(sim.police.stars, sim.police.wanted.searching, sim.police.wanted.gone);
+    hud.setKnown(sim.police.stars > 0 ? [...(sim.unknown > 0 ? [] : ['face' as const]), ...(driving ? ['car' as const] : []), ...(player.armed ? ['gun' as const] : []), ...(sim.police.helicopters.some((h) => h.state === 'flying') ? ['heli' as const] : [])] : []);
+    {
+      const { x, y, z } = here();
+      const { area, street } = placeName(x, z, y);
+      hud.setPlace(area, street, driving ? NAMES[car.ride.kind] : '');
+    }
     hud.setBusted(sim.police.busted > 0);
     if (player.health < wasWell - 0.01) pain = Math.min(1, pain + 0.35 + (wasWell - player.health) * 2);
     wasWell = player.health;
@@ -808,13 +975,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    waypoints.update(camera, sim.driving ? carAt : player.feet, wanted(), flying || shop.open || options.open || mission.talk !== null || dead || asleep > 0);
-    const marks = [...sim.shops.map(({ plan }) => ({ ...plan.door, color: { guns: '#6ddc7f', clothes: '#59c7ff', market: '#ffe27a', club: '#ff4fd8' }[plan.kind] })), { ...DOOR, color: living.home ? '#ffffff' : '#9a9488' }, ...(work.stop ? [{ x: work.stop.x, z: work.stop.z, color: '#7fe08f' }] : goal ? [{ ...goal, color: '#f4c430' }] : []),
-      ...(mission.atClerk ? [{ ...sim.shops.find((q) => q.plan.kind === 'market')!.plan.door, color: '#f4c430' }] : []),
-      ...(mission.wants ? traffic.cars.filter((c) => c.ride.kind === mission.wants && c.state !== 'off' && !c.ride.burnt && !c.ride.locked).map((c) => ({ x: c.position.x, z: c.position.z, color: '#ffffff' })) : []),
-      ...(mission.fighting ? sim.gang.filter((g) => g.active && g.body.health > 0).map((g) => ({ x: g.body.feet.x, z: g.body.feet.z, color: '#ff3b30' })) : [])];
+    waypoints.update(camera, sim.driving ? carAt : player.feet, wanted(), !settings.markers || flying || shop.open || mission.talk !== null || dead || asleep > 0);
     camera.getWorldDirection(middle);
-    radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.police, marks, dt);
+    findWay(dt);
+    radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.driving ? Math.abs(car.speed) : 0, sim.police, blips(), way, dt);
     bodies.length = 0;
     bodies.push(garage.group, carModel.root, trafficModel.group, figure.root);
     for (const { looks } of others) for (const f of looks.values()) bodies.push(f.root);
@@ -822,7 +986,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.endFrame();
   };
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, Sound, life: { work, living } } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, traffic, car, player, props, people, camera, scene, renderer, pedals, mission, blood, garage, Sound, life: { work, living }, hud, pause, phone, stats, settings, vigor } });
 
   const kept = readSave();
   if (kept) {
@@ -834,11 +998,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
     [sim.reputation.guilt, sim.reputation.kills] = [Number(kept.guilt) || 0, Number(kept.kills) || 0];
     mission.restore(kept.memory);
     living.unpack(kept.life);
+    restoreStats(kept.stats);
     work.done = Math.max(0, Math.floor(Number(kept.life?.jobs) || 0));
   }
   window.addEventListener('pagehide', () => { if (!forgetting) save(); });
 
   // Built now, or the first crash would stutter while the graphics card compiles its effects.
+  counter.show(settings.fps);
+  showProgress(0.85);
   update(0);
   // Everyone who may turn up is made and shown once, just in front of the camera. Done during play, each first
   // appearance would cost a stutter.
@@ -883,11 +1050,13 @@ export async function startGame(root: HTMLElement): Promise<void> {
     update(0);
     renderer.render(scene, camera);
   }
+  showProgress(1);
   let last = performance.now();
   document.addEventListener('visibilitychange', () => {
     last = performance.now();
     counter.reset();
   });
+  gate?.remove();
   renderer.setAnimationLoop((now: number) => {
     const started = performance.now();
     const frameMs = Math.max(0, now - last);

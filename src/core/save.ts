@@ -1,4 +1,5 @@
 import type { Memory } from '../mission/dialogue';
+import type { Stats } from './stats';
 import type { Life } from '../life/home';
 import type { Gun } from '../weapons/arsenal';
 
@@ -18,6 +19,8 @@ export interface Saved {
   memory: Memory;
   /** Missing in games saved before there was an ordinary life to lead. */
   life?: Partial<Life>;
+  /** What the player has done, missing in older games. */
+  stats?: Partial<Stats>;
 }
 
 export function readSave(): Saved | null {

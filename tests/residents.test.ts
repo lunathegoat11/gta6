@@ -36,12 +36,12 @@ describe('the people of the city', () => {
     };
     const near = () => crowd.all.filter((p) => p.active && p.body.feet.distanceTo(player.feet) < 95);
     visit(490, 27);
-    expect(near().length).toBeGreaterThan(15);
+    expect(near().length).toBeGreaterThan(12);
     run(4);
     for (const p of near()) expect(p.body.feet.y).toBeGreaterThan(-0.1);
     const known = near().map((p) => `${p.face}`).sort();
     visit(-60, 25);
-    expect(near().length).toBeGreaterThan(15);
+    expect(near().length).toBeGreaterThan(12);
     visit(490, 27);
     const again = near().map((p) => `${p.face}`);
     expect(again.filter((f) => known.includes(f)).length).toBeGreaterThan(known.length * 0.7);

@@ -15,6 +15,7 @@ export class Stage implements Scene {
     return { x, z, speed: Math.abs(speed), health, burning: ride.burning || ride.burnt, kind: ride.kind };
   }
   get stars(): number { return this.sim.police.stars; }
+  get health(): number { return this.sim.player.health; }
   get down(): boolean { return this.sim.player.health <= 0 && !this.sim.driving; }
   get busted(): boolean { return this.sim.police.busted > 0; }
   get cash(): number { return this.sim.arsenal.cash; }

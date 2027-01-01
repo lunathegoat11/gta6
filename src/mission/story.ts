@@ -39,7 +39,7 @@ export const JOBS: Job[] = [
   {
     name: 'The Package', intro: 'package',
     steps: [
-      { kind: 'drive', to: DROP, seconds: 120, text: 'Get a car and take the package to the pier' },
+      { kind: 'drive', to: DROP, seconds: 120, text: 'Get a *b:car* and take the package to the *y:pier*' },
       { kind: 'hear', node: 'pier' },
     ],
     pay: ({ memory }) => 1500 + memory.haggled * 400,
@@ -48,7 +48,7 @@ export const JOBS: Job[] = [
   {
     name: 'Wish List', intro: 'porsche',
     steps: [
-      { kind: 'bring', car: 'sport', to: GARAGE, health: 0.35, text: 'Bring a Porsche 911 to the garage in one piece' },
+      { kind: 'bring', car: 'sport', to: GARAGE, health: 0.35, text: 'Bring a *b:Porsche 911* to the *y:garage* in one piece' },
       { kind: 'hear', node: 'garage' },
     ],
     pay: ({ memory }, health) => (memory.keptCar ? 0 : Math.round((1200 + 2300 * health) / 50) * 50),
@@ -56,8 +56,8 @@ export const JOBS: Job[] = [
   {
     name: 'Past Due', intro: 'debt',
     steps: [
-      { kind: 'talk', with: 'clerk', node: 'clerk', text: 'Collect $500 at the Corner Store' },
-      { kind: 'talk', with: 'dana', node: 'report', text: 'Go back to Dana' },
+      { kind: 'talk', with: 'clerk', node: 'clerk', text: 'Collect *g:$500* at the *y:Corner Store*' },
+      { kind: 'talk', with: 'dana', node: 'report', text: 'Go back to *y:Dana*' },
     ],
     pay: ({ memory }) => ({ 3: memory.trust >= 1 ? 500 : 0, 4: 0 }[memory.debt] ?? 1600),
   },
@@ -65,7 +65,7 @@ export const JOBS: Job[] = [
     name: 'Noise', intro: 'noise',
     steps: [
       { kind: 'heat', stars: ({ memory }) => (memory.louder ? 4 : 3), seconds: 45, text: 'Keep the police busy' },
-      { kind: 'lose', text: 'Lose the police' },
+      { kind: 'lose', text: 'Lose the *r:police*' },
     ],
     pay: ({ memory }) => (memory.louder ? 7000 : 4000),
     done: trust(1),
@@ -73,9 +73,9 @@ export const JOBS: Job[] = [
   {
     name: 'Last Call', intro: 'vincent',
     steps: [
-      { kind: 'talk', with: 'vincent', node: 'table', text: 'Find Vincent at the club, in the booth by the wall' },
-      { kind: 'kill', text: 'Deal with Vincent and his men' },
-      { kind: 'talk', with: 'dana', node: 'after', text: 'Go back to Dana' },
+      { kind: 'talk', with: 'vincent', node: 'table', text: 'Find *y:Vincent* at the club, in the booth by the wall' },
+      { kind: 'kill', text: 'Deal with *r:Vincent* and his men' },
+      { kind: 'talk', with: 'dana', node: 'after', text: 'Go back to *y:Dana*' },
     ],
     pay: ({ memory }) => ({ 0: 0, 1: 12000, 2: 9000, 3: 0 })[memory.ending] ?? 0,
   },
@@ -84,7 +84,7 @@ export const JOBS: Job[] = [
 /** For when the story is told: there is always something to deliver. */
 export const ERRAND: Job = {
   name: 'Delivery', intro: 'errand',
-  steps: [{ kind: 'drive', to: DROP, seconds: 110, text: 'Take the package to the pier' }],
+  steps: [{ kind: 'drive', to: DROP, seconds: 110, text: 'Take the package to the *y:pier*' }],
   pay: ({ memory }) => (memory.ending === 1 ? 2500 : 1500),
 };
 
