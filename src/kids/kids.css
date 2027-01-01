@@ -1,0 +1,30 @@
+@font-face { font-family: 'Titan One'; src: url('/fonts/titan-one.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: Archivo; font-weight: 600 800; src: url('/fonts/archivo-600.woff2') format('woff2'); font-display: block; }
+:root { font-family: Archivo, system-ui, sans-serif; --t: max(14px, env(safe-area-inset-top)); --r: max(18px, env(safe-area-inset-right)); --l: max(18px, env(safe-area-inset-left)); --b: max(16px, env(safe-area-inset-bottom)); }
+* { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+html, body, #kids { height: 100%; margin: 0; overflow: hidden; background: #9fdcff; color: #17324d; touch-action: none; }
+canvas { display: block; touch-action: none; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+[hidden] { display: none !important; }
+.coins, .round, .gear, .cheer, .title, .panel { position: fixed; }
+.coins { left: var(--l); top: var(--t); display: flex; align-items: center; gap: 9px; padding: 8px 17px 8px 10px; border-radius: 99px; background: #fff; font: 400 25px/1 'Titan One'; box-shadow: 0 3px 0 rgb(23 50 77 / 16%); }
+.coins i { width: 29px; height: 29px; border-radius: 50%; background: #ffc928; box-shadow: inset 0 0 0 4px #f0a90c; }
+.round { left: 50%; top: var(--t); transform: translateX(-50%); padding: 11px 20px; border-radius: 99px; background: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 3px 0 rgb(23 50 77 / 16%); }
+.gear { right: var(--r); top: var(--t); width: 48px; height: 48px; padding: 11px; border-radius: 50%; background: #fff; box-shadow: 0 3px 0 rgb(23 50 77 / 16%); z-index: 3; }
+.gear svg { width: 100%; height: 100%; fill: #17324d; }
+.cheer { left: 50%; top: 30%; transform: translateX(-50%); font: 400 clamp(38px, 8vw, 76px)/1 'Titan One'; color: #fff; text-shadow: 0 4px 0 #ff7a3d, 0 10px 26px rgb(23 50 77 / 30%); white-space: nowrap; pointer-events: none; opacity: 0; }
+.cheer.on { animation: cheer 1.7s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes cheer { 0% { opacity: 0; transform: translateX(-50%) scale(.4); } 18%, 78% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) translateY(-26px); } }
+.title { inset: 0; display: grid; place-content: center; justify-items: center; gap: 22px; text-align: center; background: linear-gradient(rgb(159 220 255 / 0%), rgb(120 200 255 / 50%)); z-index: 2; }
+.title h1 { margin: 0; font: 400 clamp(52px, 12vw, 128px)/.9 'Titan One'; color: #fff; text-shadow: 0 6px 0 #ff7a3d, 0 16px 40px rgb(23 50 77 / 32%); }
+.title p { margin: 0; font-size: 19px; font-weight: 700; } .title button, .panel .main { padding: 17px 48px; border-radius: 99px; background: #2fb344; color: #fff; font: 400 27px/1 'Titan One'; box-shadow: 0 6px 0 #1f8a32; } .title button:active { transform: translateY(4px); box-shadow: 0 2px 0 #1f8a32; }
+.panel { inset: 0; display: grid; place-items: center; background: rgb(23 50 77 / 42%); z-index: 4; }
+.card { width: min(430px, 90vw); max-height: 92vh; overflow: auto; padding: 22px 24px; border-radius: 26px; background: #fff; display: grid; gap: 11px; }
+.card h2 { margin: 0; font: 400 29px/1 'Titan One'; } .card label, .card .line { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; font-size: 17px; font-weight: 700; }
+.card input[type='checkbox'] { appearance: none; -webkit-appearance: none; width: 56px; height: 32px; margin: 0; border-radius: 99px; background: #cfd9e2; position: relative; transition: background-color .15s; } .card input[type='checkbox']::after { content: ''; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; } .card input[type='checkbox']:checked { background: #2fb344; } .card input[type='checkbox']:checked::after { transform: translateX(24px); }
+.card .more { width: 100%; padding: 11px 15px; border-radius: 13px; background: #eef4f9; font-size: 16px; font-weight: 700; text-align: left; } .card .main { padding: 14px; font-size: 21px; } .card small { font-size: 13.5px; font-weight: 600; line-height: 1.4; color: #4c6478; }
+.cars { display: flex; gap: 9px; flex-wrap: wrap; } .cars button { width: 54px; height: 54px; border-radius: 15px; background: var(--c); font-size: 13px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 55%); } .cars .on { box-shadow: 0 0 0 4px #17324d; } .cars .locked { opacity: .5; }
+.kstick { position: fixed; left: calc(var(--l) + 14px); bottom: calc(var(--b) + 14px); width: 134px; height: 134px; border-radius: 50%; background: rgb(255 255 255 / 44%); } .kstick i { position: absolute; left: 35px; top: 35px; width: 64px; height: 64px; border-radius: 50%; background: #fff; box-shadow: 0 4px 0 rgb(23 50 77 / 16%); }
+.kb { position: fixed; display: grid; place-items: center; border-radius: 50%; background: #fff; font: 400 17px/1 'Titan One'; box-shadow: 0 5px 0 rgb(23 50 77 / 18%); touch-action: none; } .kb.down { transform: translateY(3px); box-shadow: 0 2px 0 rgb(23 50 77 / 18%); }
+.go { right: calc(var(--r) + 6px); bottom: calc(var(--b) + 8px); width: 96px; height: 96px; background: #2fb344; color: #fff; font-size: 25px; } .stop { right: calc(var(--r) + 116px); bottom: calc(var(--b) + 8px); width: 74px; height: 74px; background: #ff5b4a; color: #fff; } .honk { right: calc(var(--r) + 96px); bottom: calc(var(--b) + 94px); width: 66px; height: 66px; background: #ffc928; } .hop { right: calc(var(--r) + 14px); bottom: calc(var(--b) + 118px); width: 66px; height: 66px; background: #4aa8ff; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .cheer.on { animation-timing-function: linear; } }

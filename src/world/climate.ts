@@ -1,5 +1,6 @@
 import { BackSide, BoxGeometry, Color, DataTexture, DoubleSide, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, RGBAFormat, RepeatWrapping, ShaderMaterial, SphereGeometry, Vector3, Vector4, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { settings, type Settings } from '../core/settings';
+import { QUALITY } from '../core/device';
 import { packed } from './cityShader';
 import type { Random } from './random';
 import type { Sunlight } from './sunlight';
@@ -27,7 +28,7 @@ const NEXT: Record<Weather, [Weather, number][]> = {
 };
 const HOUR = 110; // seconds
 const CHANGES = 26; // seconds for the weather to turn
-const DROPS = 7000;
+const DROPS = QUALITY.drops;
 const SPLASHES = 700;
 
 const NOISE = /* glsl */ `

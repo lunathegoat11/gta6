@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { GARAGE, STANDS, overWater } from './world/places';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
+import { QUALITY } from './core/device';
 import { TICK } from './core/physics';
 import { MEET, VINCENT } from './mission/story';
 import type { CityMesh } from './nav/navmesh';
@@ -36,7 +37,7 @@ const BLAST = 11; // metres an explosion reaches
 const FIST = 0.19; // health a punch costs
 const STRANGER_FIST = 0.1; // and one the player takes
 const WITNESS = 22; // metres from which someone sees a punch and calls it in
-const CROWD = 36; // people on the street at once
+const CROWD = QUALITY.people; // people on the street at once
 const CLERK_FACE = 48; // a sturdy fellow who doesn't scare easily
 const EARSHOT = 55; // metres from which someone hears a gun and calls it in
 const HOME = new Vector3(MEET.x, 0.2, MEET.z + 0.35);

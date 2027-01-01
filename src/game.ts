@@ -3,6 +3,9 @@ import { OctahedronGeometry, MathUtils, PointLight,
   CustomToneMapping, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
+import { QUALITY, TOUCH, host } from './core/device';
+import { TouchControls } from './ui/touch';
+import { Thinner } from './world/thin';
 import { CrashFeel } from './core/crashFeel';
 import { ChaseCamera, FlyCamera, FollowCamera, TalkCamera } from './core/cameras';
 import { FpsCounter } from './core/fpsCounter';
@@ -71,7 +74,7 @@ import { NightLights } from './effects/nightLights';
 import { Random } from './world/random';
 
 const SEED = 1987;
-const MAX_PIXEL_RATIO = 1.5; // full Retina (2x) nearly doubles the pixels to fill
+const MAX_PIXEL_RATIO = QUALITY.pixels; // full Retina (2x) nearly doubles the pixels to fill
 const SPAWN = new Vector3(62, 0.2, 25.4);
 const FACING_WEST = Math.PI / 2;
 const CAR_SPAWN = { x: 61, z: 29.4, heading: Math.PI / 2 }; // at the curb, nose toward the avenue
@@ -104,9 +107,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
   // The city doesn't move, so where its pieces are has to be worked out only once.
   block.group.updateMatrixWorld(true);
   block.group.matrixWorldAutoUpdate = false;
+  const thinner = new Thinner(block.group, QUALITY.reach, block.moved, TOUCH);
 
   const [world, nav] = await Promise.all([createWorld(block.solids), buildCityMesh(block)]);
-  const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { nav, meshes: block.looseMeshes });
+  const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { nav, meshes: block.looseMeshes, size: QUALITY.traffic });
   const { props, player, car, traffic, people, arsenal } = sim;
   const walkable = streamCity(nav, block);
   for (const gun of GUNS) armory.set(gun, single(look, `gun_${gun}`));
@@ -201,6 +205,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       pause.refresh(paused());
       sound.click();
     },
+    leave: host ? () => {
+      save();
+      host!.postMessage('home');
+    } : null,
     changed: () => {
       sound.level();
       counter.show(settings.fps);
@@ -296,10 +304,24 @@ export async function startGame(root: HTMLElement): Promise<void> {
   for (const event of ['keydown', 'pointerdown'] as const) window.addEventListener(event, () => sound.wake());
   let flying = false;
 
+  /** On a phone the picture gets a little softer when it can't keep up, and sharper again when it can. */
+  let ease = 1;
+  const pace = { ms: 16.7, since: 0 };
+  const keepUp = (frameMs: number) => {
+    if (!TOUCH || frameMs > 120) return;
+    pace.ms += (frameMs - pace.ms) * 0.04;
+    pace.since += frameMs;
+    if (pace.since < 2600) return;
+    const to = pace.ms > 19.5 ? Math.max(0.58, ease * 0.88) : pace.ms < 17.1 && pace.since > 9000 ? Math.min(1, ease * 1.08) : ease;
+    if (to === ease) return;
+    ease = to;
+    pace.since = 0;
+    resize();
+  };
   const resize = () => {
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * settings.sharp);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * settings.sharp * ease);
     renderer.setSize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', resize);
@@ -656,6 +678,16 @@ export async function startGame(root: HTMLElement): Promise<void> {
     f.updateDown(who, drawn, drawnTurn, groundBelow(drawn, 0.5), dt);
   };
 
+  if (TOUCH) root.classList.add('on-touch');
+  const touch = TOUCH ? new TouchControls(root, input, renderer.domElement, {
+    pause: () => stop('Map'),
+    phone: () => phone.toggle(),
+    weapon: () => {
+      const all = [null, ...arsenal.owned];
+      arsenal.hold(all[(all.indexOf(arsenal.held) + 1) % all.length]!);
+      sound.click();
+    },
+  }) : null;
   /** Opens the menu, which stops the world. */
   const stop = (tab: 'Map' | 'Brief' = 'Map') => {
     if (shop.open) shop.close();
@@ -672,6 +704,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (deed === 'robbery') stats.robberies++;
   };
   let purse = Number.NaN;
+  let promptNow = '';
+  let handed = false;
   let sinceCrash = 9;
   let heads = 0;
   const was = { stars: 0, busted: false, dead: false };
@@ -731,6 +765,10 @@ export async function startGame(root: HTMLElement): Promise<void> {
       hud.hide(bareFor > 0);
     }
     record(dt);
+    touch?.update({
+      driving: sim.driving, armed: arsenal.held !== null, prompt: promptNow, away: shop.open || phone.open || mission.talk !== null || asleep > 0 || player.health <= 0, talking: mission.talk !== null && mission.talk.choices.length === 0,
+      aiming: sights, job: gigs.gig !== null || work.job !== null || (sim.driving && (car.ride.kind === 'cab' || gigs.offer() !== null)), flip: car.upsideDown || downtown.services().length > 0, owns: arsenal.owned.length > 0,
+    });
     if (input.takePress('KeyC') && player.health > 0) hud.setFocus(vigor.toggle());
     if (input.takePress('KeyG')) hud.remind();
     if (mission.again > 0 && player.health > 0 && !work.job && input.takePress('Enter')) {
@@ -847,7 +885,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const goal = mission.mark;
     dropRing.visible = goal === DROP || goal === GARAGE;
     if (goal && dropRing.visible) dropRing.position.set(goal.x, 2, goal.z);
-    hud.setObjective(gigs.objective || work.objective || mission.objective, flying || shop.open || mission.talk !== null || asleep > 0);
+    hud.setObjective(gigs.objective || work.objective || mission.objective, flying || shop.open || mission.talk !== null || mission.result !== null || asleep > 0);
     if (gigs.timer) hud.setTimer(gigs.timer.label, gigs.timer.value);
     else if (mission.timer !== null) hud.setTimer('Time left', mission.timer);
     else if (work.job === 'courier') hud.setTimer('Food is hot for', work.left);
@@ -900,7 +938,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const race = driving && !flying && mission.phase === 'idle' && !work.job ? gigs.raceHere() : null;
     const offered = driving && !gigs.gig && !work.job && mission.phase === 'idle' && sim.police.stars === 0 ? (gigs.offer()?.name ?? (car.ride.kind === 'cab' ? 'Start a taxi shift' : '')) : '';
     const jobs = car.velocity.length() < 1.5 && offered ? `J  ${offered}` : '';
-    hud.setPrompt(mission.again > 0 && !work.job && player.health > 0 ? 'Press Enter to try again' : flying || shop.open || phone.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : '') || (services.length ? services.map((s) => s.text).join('     ') : '') || (race ? `E  Race: ${race.name}` : '') || jobs || (sim.standInReach() >= 0 ? 'E  Buy food' : '') || (!driving && downtown.stranger() ? 'E  Talk' : ''));
+    promptNow = mission.again > 0 && !work.job && player.health > 0 ? 'Press Enter to try again' : flying || shop.open || phone.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : '') || (services.length ? services.map((s) => s.text).join('     ') : '') || (race ? `E  Race: ${race.name}` : '') || jobs || (sim.standInReach() >= 0 ? 'E  Buy food' : '') || (!driving && downtown.stranger() ? 'E  Talk' : '');
+    hud.setPrompt(TOUCH && /^[A-Z] {2}/.test(promptNow) ? '' : promptNow);
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     follow.steady = follow.close > 0.5 ? 0.55 : 1;
     if (!flying && !driving && !wheel.open && !shop.open && !mission.talk) follow.turn(input);
@@ -1014,6 +1053,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     carTurn.slerpQuaternions(car.previousRotation, car.rotation, blend);
     props.draw(blend);
     look.time.value += dt;
+    thinner.update(camera, dt);
     climate.update(camera, dt * vigor.pace);
     hud.setClock(climate.clock, WEATHER_NAMES[climate.weather]);
     Car.road = climate.grip;
@@ -1070,6 +1110,15 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
     downtown.update(dt);
+    if (car.ride.locked && !handed) {
+      // Sold. The door comes down over it, and the player stands outside.
+      handed = true;
+      window.setTimeout(() => downtown.shut(() => {
+        sim.surrender();
+        follow.reset(0);
+        handed = false;
+      }), 2400);
+    }
     garage.fallen((piece) => looseParts.add(piece));
     looseParts.update(dt, groundBelow);
     garage.sweep();
@@ -1194,7 +1243,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    waypoints.update(camera, sim.driving ? carAt : player.feet, wanted(), !settings.markers || flying || shop.open || mission.talk !== null || dead || asleep > 0);
+    waypoints.update(camera, sim.driving ? carAt : player.feet, wanted(), !settings.markers || mission.result !== null || flying || shop.open || mission.talk !== null || dead || asleep > 0);
     camera.getWorldDirection(middle);
     findWay(dt);
     radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.driving ? Math.abs(car.speed) : 0, sim.police, blips(), way, dt);
@@ -1282,6 +1331,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const started = performance.now();
     const frameMs = Math.max(0, now - last);
     last = now;
+    keepUp(frameMs);
     update(Math.min(frameMs / 1000, 0.1));
     renderer.render(scene, camera);
     if (frameMs > 0) counter.update(now, frameMs, performance.now() - started);

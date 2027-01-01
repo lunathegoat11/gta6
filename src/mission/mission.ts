@@ -7,7 +7,7 @@ export { DROP, MEET } from './story';
 export const DROP_REACH = 7;
 const STOPPED = 5; // metres per second
 const TOO_HOT = 3; // stars at which a delivery is off
-const AGAIN = 12;
+const AGAIN = 25;
 const SHOWN = 6; // seconds the result stays on screen
 
 /** What a mission can see of the world and do to it. */

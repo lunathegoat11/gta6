@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { TOUCH } from '../core/device';
 import { mapToWorld, sway, windowGlass } from './surfaces';
 
 const at = (path: string) => `${import.meta.env.BASE_URL}${path}`;
@@ -93,8 +94,8 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
   const models = new GLTFLoader();
   const [sky, kit, trees, shop, copter, rooms, newYork, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
     new HDRLoader().loadAsync(at('textures/sky.hdr')),
-    models.loadAsync(at('models/street-kit.glb')),
-    models.loadAsync(at('models/trees.glb')),
+    models.loadAsync(at(`models/street-kit${TOUCH ? '-lite' : ''}.glb`)),
+    models.loadAsync(at(`models/trees${TOUCH ? '-lite' : ''}.glb`)),
     models.loadAsync(at('models/shop.glb')),
     models.loadAsync(at('models/helicopter.glb')),
     models.loadAsync(at('models/rooms.glb')),

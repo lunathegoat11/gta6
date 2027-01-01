@@ -1,5 +1,6 @@
 import { BoxGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, SRGBColorSpace, ShaderMaterial, AdditiveBlending, Color, Vector3 } from 'three';
 import type { Sound } from './audio/sound';
+import { TOUCH } from './core/device';
 import { settings } from './core/settings';
 import { stats } from './core/stats';
 import { Gigs, LIST, PACKAGES, RACES, type City } from './life/gigs';
@@ -404,7 +405,7 @@ export class Downtown {
     if (!settings.tips || (this.tipIn -= dt) > 0) return;
     this.tipIn = 1;
     const tips: [string, boolean, string][] = [
-      ['move', true, 'Move with [W] [A] [S] [D] and hold [Shift] to run. [M] opens the map, [P] your phone.'],
+      ['move', !TOUCH, 'Move with [W] [A] [S] [D] and hold [Shift] to run. [M] opens the map, [P] your phone.'],
       ['wanted', sim.police.stars > 0, 'The police are after you. Break their line of sight until the stars turn *r:red*, then stay hidden.'],
       ['drive', sim.driving, '[Space] is the handbrake. [V] changes the radio, [Q] is the horn.'],
       ['focus', sim.driving && sim.car.velocity.length() > 17, 'Press [C] to slow time down. Near misses and long jumps fill the purple bar again.'],
@@ -416,6 +417,7 @@ export class Downtown {
       ['garage', Math.hypot(sim.player.feet.x - GARAGE.x, sim.player.feet.z - GARAGE.front) < 22, `Drive in to repair and repaint a car for $${SPRAY}. They also buy six kinds of car. The list is on your phone.`],
       ['work', free() && stats.played > 200, 'Need money? Your phone has a list of jobs, races and cars to find.'],
     ];
+    if (TOUCH) for (const t of tips) t[2] = t[2].replace('[V] changes the radio, [Q] is the horn.', 'The note changes the radio.').replace('[Space] is the handbrake. ', 'The round button over the brake is the handbrake. ').replace('Press [C]', 'Tap the eye').replace('Press [J]', 'Tap the bag').replace('Hold the right mouse button or press [X] to aim. Hold [Tab] to change weapons.', 'Tap the crosshair to aim, and the gun to change weapons.');
     const tip = tips.find(([id, now]) => now && !this.seen.has(id));
     if (!tip) return;
     this.seen.add(tip[0]);

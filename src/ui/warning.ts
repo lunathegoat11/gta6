@@ -1,3 +1,5 @@
+import { host } from '../core/device';
+
 const TIPS = [
   'Stars turn red once the police have lost you. Keep out of sight until they are gone.',
   'A new jacket from Threadbare, and nobody knows your face.',
@@ -16,7 +18,7 @@ export function showWarning(root: HTMLElement, onEnter: () => void): void {
   root.innerHTML = `
     <main class="gate"><div class="gate-sky"><svg viewBox="0 0 1000 100" preserveAspectRatio="none"><g fill="#7a2468" transform="translate(0 -6)">${towers}</g><g fill="#2c1038" transform="translate(-260 22) scale(1.5 .8)">${towers}</g></svg></div>
       <div class="gate-card">
-        <p class="gate-title">Cross&shy;town</p>
+        <p class="gate-title">Crosstown</p>
         <h1>For adults only, 18+</h1>
         <p>Violence, blood and gore, crime and strong language. There are flashing lights: turning on “Reduce motion” in your system settings makes them gentle.</p>
         <p>By playing you confirm that you are at least 18.</p>
@@ -37,6 +39,7 @@ export function showWarning(root: HTMLElement, onEnter: () => void): void {
     onEnter();
   });
   root.querySelector('.leave')!.addEventListener('click', () => {
+    if (host) return host.postMessage('home');
     showMessage(root, 'You left', 'Nothing from the game was loaded. You can close this tab.');
   });
 }

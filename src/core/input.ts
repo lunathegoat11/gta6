@@ -1,11 +1,12 @@
 import { Vector2 } from 'three';
+import { TOUCH } from './device';
 
 const KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyH', 'KeyR', 'KeyT', 'Space', 'ShiftLeft', 'ShiftRight',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyO', 'KeyN', 'KeyJ', 'Enter', 'KeyM', 'KeyX', 'Tab', 'KeyP', 'KeyC', 'KeyV', 'KeyG', 'Escape', 'Backspace',
 ] as const;
 /** Asking about a key that isn't in the list above is a type error, not a key that never works. */
-type GameKey = (typeof KEYS)[number];
+export type GameKey = (typeof KEYS)[number];
 const GAME_KEYS = new Set<string>(KEYS);
 
 /**
@@ -19,6 +20,31 @@ export class Input {
   private scroll = 0;
   private dragging = false;
   private clicked = false;
+  /** The stick under a thumb, from -1 to 1 each way; run when it is pushed past its edge. */
+  readonly stick = { x: 0, y: 0, run: false };
+
+  /** For buttons on the glass: as if the key went down or came up. */
+  hold(code: GameKey, on: boolean): void {
+    if (on) {
+      this.held.add(code);
+      this.pressed.add(code);
+    } else this.held.delete(code);
+  }
+
+  press(code: GameKey): void {
+    this.pressed.add(code);
+  }
+
+  fire(on: boolean): void {
+    if (on) this.clicked = true;
+    this.trigger = on;
+  }
+
+  turnBy(x: number, y: number): void {
+    this.look.x += x;
+    this.look.y += y;
+  }
+
   /** Mouse buttons held while the game has the mouse. */
   trigger = false;
   sights = false;
@@ -39,7 +65,7 @@ export class Input {
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.locked) return;
+      if (this.locked || TOUCH) return;
       this.dragging = true;
       canvas.setPointerCapture(e.pointerId);
     });
@@ -101,6 +127,7 @@ export class Input {
 
   /** Takes the mouse. Browsers allow it only right after a click or a key. */
   async capture(): Promise<void> {
+    if (TOUCH) return;
     try {
       await this.canvas.requestPointerLock();
     } catch {
@@ -118,13 +145,13 @@ export class Input {
   }
 
   get right(): number {
-    return this.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']);
+    return this.stick.x || this.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']);
   }
   get forward(): number {
-    return this.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
+    return this.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']) || this.stick.y;
   }
   get fast(): boolean {
-    return this.down('ShiftLeft', 'ShiftRight');
+    return this.stick.run || this.down('ShiftLeft', 'ShiftRight');
   }
 
   /** True once per key press, even if the key was released before this frame. */

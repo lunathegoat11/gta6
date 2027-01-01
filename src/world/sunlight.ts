@@ -1,3 +1,4 @@
+import { QUALITY } from '../core/device';
 import { DirectionalLight, ShaderChunk, type Bone, type Camera, type Mesh, type Object3D, type Scene, type Vector3 } from 'three';
 
 /*
@@ -36,10 +37,10 @@ export class Sunlight {
   constructor(scene: Scene, private toward: Vector3) {
     const { city, near } = this;
     city.position.copy(toward).multiplyScalar(210);
-    city.shadow.mapSize.set(4096, 4096);
+    city.shadow.mapSize.set(QUALITY.cityShadow, QUALITY.cityShadow);
     city.shadow.normalBias = 0.1;
     Object.assign(city.shadow.camera, { left: -118, right: 118, top: 100, bottom: -75, near: 5, far: 460 });
-    near.shadow.mapSize.set(2048, 2048);
+    near.shadow.mapSize.set(QUALITY.nearShadow, QUALITY.nearShadow);
     near.shadow.normalBias = 0.03;
     near.shadow.bias = -0.0004;
     Object.assign(near.shadow.camera, { left: -AROUND, right: AROUND, top: AROUND, bottom: -AROUND, near: 1, far: 190 });

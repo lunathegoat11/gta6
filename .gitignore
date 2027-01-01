@@ -2,3 +2,8 @@ node_modules
 dist
 .DS_Store
 *.blend1
+
+# The iPhone app: made by ios/install.sh
+ios/build
+ios/Crossroads.xcodeproj
+ios/Info.plist

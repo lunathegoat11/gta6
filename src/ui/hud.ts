@@ -268,6 +268,7 @@ export function addHud(root: HTMLElement) {
       blackout.classList.toggle('on', on && dark);
       if (wasted.classList.contains('on') === on) return;
       wasted.classList.toggle('on', on);
+      root.classList.toggle('is-wasted', on);
       if (on) wasted.lastElementChild!.textContent = `${name}. ${kills === 0 ? 'You killed nobody' : kills === 1 ? 'You killed one person' : `You killed ${kills} people`}`;
     },
     /** What people think of the player: said when it changes. */

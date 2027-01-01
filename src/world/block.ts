@@ -782,5 +782,5 @@ export function createBlock(seed: number, look: Look) {
   // Props need to find the drawn copies that belong to each batch.
   const looseMeshes = new Map(Object.values(b.loose).map((batch) => [batch, batch.build(look)] as const));
   group.add(...[...looseMeshes.values()].flat());
-  return { group, solids: b.solids, glows: b.glows, props: b.props, parked: b.parked, shops: b.shops, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
+  return { group, moved: new Set([...looseMeshes.values()].flat()), solids: b.solids, glows: b.glows, props: b.props, parked: b.parked, shops: b.shops, looseMeshes, lampMesh: looseMeshes.get(b.loose.lamps)![0]! };
 }
