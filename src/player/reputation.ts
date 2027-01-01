@@ -32,6 +32,11 @@ export class Reputation {
     return STANDINGS[this.level]!.name;
   }
 
+  /** Honest work makes people forget a little faster. */
+  worked(): void {
+    if (this.level < IRREDEEMABLE) this.guilt = Math.max(0, this.guilt - 1.5);
+  }
+
   did(deed: Deed): void {
     this.guilt += DEEDS[deed];
     this.quiet = 0;

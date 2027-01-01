@@ -28,7 +28,8 @@ behind a counter, and they hand over their money.
 | Right mouse (hold) or X (on and off) | aim | |
 | Tab (hold) | gun wheel: move the mouse or press A and D, let go to pick | |
 | M | sound on or off | sound on or off |
-| E | get in, steal a car from its driver, or buy at a counter | get out, or bail out if the car is moving |
+| E | get in, steal a car from its driver, buy at a counter, or go home | get out, or bail out if the car is moving |
+| J | end your shift | start or end a taxi shift, in a yellow cab |
 | R | reload | repair the car and put it back on its wheels |
 | 1 to 4, E | answer, go on in a conversation | |
 | O | options, and start the story over | options |

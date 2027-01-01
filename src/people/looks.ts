@@ -85,6 +85,8 @@ const GANG_LOOKS = [person('Business_Male_04', 0x3a3a3c, 0x55585c, 0xd8ab88, 0x2
 
 /** The stage crew: three people, one act. */
 export const STAGE_CREW = 2100;
+/** Passengers and customers: a few faces that take turns, all made before the game starts. */
+export const FARES = [3, 8, 11, 14, 17, 22] as const;
 const CREW: Look[] = [
   { ...person('Female_Adult_12', 0xb9bcc6, 0x15161a, 0xe3bd9f, 0x17181c, 0x5a2a1c, 0xe9e6df, 0.98, 'long'), stage: { jacket: 0xc9ccd6, glow: 0xff2fb0 } },
   { ...person('Male_Adult_04', 0xd0a03a, 0x15161a, 0x8a5a3c, 0x17181c, 0x15100c, 0xe9e6df, 1.02), stage: { jacket: 0xe0ac3a, glow: 0x2fe8ff } },

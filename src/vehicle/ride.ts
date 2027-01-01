@@ -48,6 +48,8 @@ export class Ride {
   burnt = false;
   /** Sold: nobody gets in any more. */
   locked = false;
+  /** The face of a passenger in the back, if there is one. */
+  rider: number | null = null;
   /** Seconds until it explodes, then until the wreck stops burning. */
   fuse = 0;
   /** Goes up when the car is made new again, so whoever draws it can straighten the bodywork. */

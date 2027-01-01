@@ -7,7 +7,7 @@ import type { CityMesh } from './nav/navmesh';
 import { Walkers, type Walker } from './nav/walkers';
 import { towards } from './world/ways';
 import { Crowd } from './people/crowd';
-import { DANA, GANG } from './people/looks';
+import { DANA, GANG, FARES } from './people/looks';
 import { People } from './people/people';
 import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
@@ -80,6 +80,10 @@ export class Simulation {
   onTarget = false;
   /** Waits on the sidewalk with an errand. */
   readonly dana: Person;
+  /** Waits for a cab or for their food, whenever the player works. */
+  readonly fare: Person;
+  private farePlace: { x: number; z: number } | null = null;
+  private fares = 0;
   /** Vincent and his two men, when they are in the story. */
   readonly gang: Person[];
   gangAttacks = false;
@@ -135,6 +139,7 @@ export class Simulation {
     this.people = new People(world, this.traffic, walkers, this.crowd);
     this.gang = [0, 1, 2].map(() => new Person(world, walkers));
     this.dana = new Person(world, walkers);
+    this.fare = new Person(world, walkers);
     this.dana.appear(DANA, HOME);
     this.dana.wary = 0.2; // she has heard shots before
     this.dana.body.heading = 0;
@@ -145,7 +150,7 @@ export class Simulation {
       const guests = shop.guests.map(() => new Person(world, walkers));
       return { plan: shop, clerk, guests, emptied: 0 };
     });
-    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, ...this.gang];
+    this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, this.fare, ...this.gang];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911), plan.shops);
     this.others = [
@@ -210,8 +215,10 @@ export class Simulation {
     if (theft.time < (theft.occupied ? FULL_CAR : EMPTY_CAR)) return;
     this.theft = null;
     // The driver always tells. An empty car is only missed if someone saw it go.
-    this.reputation.did('theft');
-    if (theft.occupied || this.witnessed(target.position)) this.police.report('theft', target.position, target.ride);
+    // The yellow cabs at the curb belong to the garage: whoever wants to drive one may.
+    const borrowed = !theft.occupied && target.ride.kind === 'cab' && !target.ride.burnt;
+    if (!borrowed) this.reputation.did('theft');
+    if (borrowed) { /* nobody minds */ } else if (theft.occupied || this.witnessed(target.position)) this.police.report('theft', target.position, target.ride);
     this.swapWith(target);
     this.sitDown(pedals);
   }
@@ -305,6 +312,7 @@ export class Simulation {
     this.crowd.tick(street);
     this.keepShops(street);
     this.keepDana(street);
+    this.keepFare(street);
     this.keepGang(street);
     this.throwPunches();
     this.runDown();
@@ -570,6 +578,49 @@ export class Simulation {
       if (far > 0.35) {
         dana.walkTo(HOME.x, HOME.z, 1.7);
       } else body.turnTo(away < 9 && !this.driving ? Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z) : 0);
+    });
+  }
+
+  /** Someone new waits at a place. */
+  standFare(place: { x: number; z: number }): void {
+    this.farePlace = place;
+    this.fare.appear(FARES[this.fares++ % FARES.length]!, new Vector3(place.x, 0.25, place.z));
+  }
+
+  get fareWaits(): boolean {
+    const { fare, farePlace } = this;
+    return farePlace !== null && fare.active && fare.body.posture === 'up' && fare.state !== 'flee' && fare.state !== 'fight' && fare.state !== 'yield';
+  }
+
+  /** Into the back of the player's car. */
+  boardFare(): void {
+    this.car.ride.rider = this.fare.face;
+    this.farePlace = null;
+    this.fare.vanish();
+  }
+
+  /** Out again, on the sidewalk. */
+  alightFare(place: { x: number; z: number }): void {
+    const { rider } = this.car.ride;
+    this.car.ride.rider = null;
+    if (rider !== null) this.fare.appear(rider, new Vector3(place.x, 0.25, place.z));
+    this.farePlace = null;
+  }
+
+  dismissFare(): void {
+    for (const car of [this.car, ...this.traffic.cars]) car.ride.rider = null;
+    this.farePlace = null;
+  }
+
+  private keepFare(street: Street): void {
+    const { fare, farePlace, player } = this;
+    if (!fare.active) return;
+    const at = this.driving ? this.car.position : player.feet;
+    const [x, z] = [at.x - fare.body.feet.x, at.z - fare.body.feet.z];
+    const away = Math.hypot(x, z);
+    if (!farePlace && away > 45) return fare.vanish();
+    fare.live(street, ({ body }) => {
+      if (away < 30) body.turnTo(Math.atan2(x, z));
     });
   }
 

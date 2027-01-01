@@ -8,7 +8,7 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 154 tests, one to three minutes
+npm test           # 160 tests, one to three minutes
 npm run build
 ```
 
@@ -24,6 +24,9 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 20
   steam, bus stops, carts. Falling in the river is death
 - Waypoints with distances to whatever the story wants (`src/ui/waypoints.ts`)
 - The bar sells eight drinks. They take a while to be felt, bend walking and steering, and end on the sidewalk outside
+- An ordinary life, for those who want one (`src/life/`): taxi shifts (J in a yellow cab; parked ones are free to take),
+  deliveries for the Corner Store, a studio at the Houston Arms with rent by the day, hunger and sleep. Police or a bad
+  name cost you the job; honest work slowly mends your name
 - Seven cars with their own shape and handling: Mustang, Camry, Crown Victoria taxi and NYPD, Tahoe, 911, Transit.
   Names are in one place, `NAMES` in `src/vehicle/ride.ts`
 - Police: 1 to 5 stars. They always hear where you are, roughly at one star and live at five, and people nearby point

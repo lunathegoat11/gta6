@@ -77,6 +77,7 @@ const DRAWN: Record<string, [w: number, h: number, Draw]> = {
   exit: [1024, 420, plate(GREEN, '#fff', all((c, w, h) => { c.fillStyle = '#f6c900'; c.fillRect(w * 0.62, h * 0.07, w * 0.33, h * 0.2); }, words('EXIT 2', 0.15, '#111', 0.785, 0.175), words('E 11 St  E 14 St', 0.24, '#fff', 0.45, 0.5), words('1/4 MILE', 0.18, '#fff', 0.45, 0.8), arrow(0.9, 0.62, 0.4, Math.PI / 4)))],
   welcome: [1024, 420, plate('#0d4f8b', '#fff', all(words('Welcome to', 0.17, '#fff', 0.5, 0.22), words('BROOKLYN', 0.38, '#ffd34d', 0.5, 0.52), words('How sweet it is!', 0.16, '#fff', 0.5, 0.83)))],
   leaving: [1024, 420, plate('#0d4f8b', '#fff', all(words('Leaving Brooklyn', 0.27, '#fff', 0.5, 0.34), words('Fuhgeddaboudit', 0.27, '#ffd34d', 0.5, 0.7)))],
+  arms: [1024, 190, plate('#17402c', null, all(words('HOUSTON ARMS', 0.52, '#e8cf8f', 0.5, 0.4), words('STUDIOS FOR RENT', 0.2, '#e8cf8f', 0.5, 0.82)))],
   pier: [1024, 300, plate('#12263a', '#fff', all(words('PIER 36', 0.5, '#fff', 0.5, 0.4), words('EAST RIVER · NO SWIMMING', 0.17, '#9fc4dd', 0.5, 0.8)))],
   tunnel: [1024, 200, plate('#151a1f', null, words('LIGHTS ON IN TUNNEL', 0.5, '#ffb52e'))],
 };

@@ -5,6 +5,8 @@ export interface Offer {
   price: number;
   /** Under the price: buy, ammo, wear. */
   tag: string;
+  /** Instead of the price, for things that cost nothing. */
+  label?: string;
   picture?: string;
   /** A patch of color instead of a picture. */
   color?: number;
@@ -14,6 +16,8 @@ export interface Offer {
 export interface Counter {
   title: string;
   greeting: string;
+  /** What Enter does here, if not buying. */
+  verb?: string;
   offers(): Offer[];
   /** Buys one. Returns what the seller says. */
   buy(index: number): string;
@@ -75,8 +79,8 @@ export class ShopMenu {
           ${o.picture ? `<img src="${o.picture}" alt="">` : `<s style="background:#${(o.color ?? 0x555555).toString(16).padStart(6, '0')}"></s>`}
           <div><b>${o.name}</b><small>${o.note}</small>
             ${o.bars ? `<div class="bars">${o.bars.map(([label, share]) => `<label>${label}<i><u style="width:${Math.round(Math.min(1, share) * 100)}%"></u></i></label>`).join('')}</div>` : ''}</div>
-          <em>${o.price ? `$${o.price.toLocaleString('en-US')}` : 'Free'}<small>${o.tag}</small></em></li>`).join('')}</ol>
-      <footer><span><kbd>W</kbd> <kbd>S</kbd> choose</span><span><kbd>Enter</kbd> buy</span><button type="button" class="shop-close"><kbd>E</kbd> leave</button></footer>`;
+          <em>${o.price ? `$${o.price.toLocaleString('en-US')}` : (o.label ?? 'Free')}<small>${o.tag}</small></em></li>`).join('')}</ol>
+      <footer><span><kbd>W</kbd> <kbd>S</kbd> choose</span><span><kbd>Enter</kbd> ${this.counter!.verb ?? 'buy'}</span><button type="button" class="shop-close"><kbd>E</kbd> leave</button></footer>`;
     this.el.scrollTop = scrolled;
     this.el.querySelector('.lit')?.scrollIntoView({ block: 'nearest' });
   }

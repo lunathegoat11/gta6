@@ -68,6 +68,8 @@ export class Player {
   grounded = false;
   /** 1 when well, 0 when knocked out. */
   health = 1;
+  /** False while starving. */
+  heals = true;
   /** What is left of a bulletproof vest, 1 when new. */
   armor = 0;
   /** Seconds they go on talking or screaming, for the face. */
@@ -236,7 +238,7 @@ export class Player {
   /** Slow recovery. Call every tick, driving or not. */
   recover(): void {
     this.sinceHurt += TICK;
-    if (this.sinceHurt > REST && this.posture !== 'out') this.health = Math.min(1, this.health + HEAL * TICK);
+    if (this.heals && this.sinceHurt > REST && this.posture !== 'out') this.health = Math.min(1, this.health + HEAL * TICK);
     if (this.health >= 1 && this.wounds.length > 0) this.wounds.length = 0;
   }
 

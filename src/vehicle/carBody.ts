@@ -61,6 +61,7 @@ export class CarBody {
   private glass: Mesh | null = null;
   private trim: Mesh;
   private person: Mesh | null = null;
+  private rider: Mesh | null = null;
   private dents: Dents | null = null;
   private renewals: number;
   private seen = '';
@@ -94,6 +95,20 @@ export class CarBody {
     const top = this.person.geometry.boundingBox!.max.y * SEATED;
     this.person.scale.setScalar(SEATED);
     this.person.position.set(x, Math.min(y - 0.14, SIZES[this.ride.kind].height - 0.09 - top), z + 0.21);
+  }
+
+  /** In the back, on the side of the curb. Made when the first one gets in. */
+  private seatRider(): void {
+    const { rider: face } = this.ride;
+    if (this.rider) this.rider.visible = face !== null;
+    if (face === null || !this.person || !this.work.seat) return;
+    const { geometry, material } = this.finish.person('stranger', face);
+    if (!this.rider) this.root.add((this.rider = new Mesh(geometry, material)));
+    Object.assign(this.rider, { geometry, material, visible: true });
+    const [x, y, z] = this.work.seat;
+    const real = geometry.hasAttribute('aRest');
+    this.rider.scale.setScalar(real ? SEATED : 1);
+    this.rider.position.set(-x, real ? Math.min(y - 0.14, SIZES[this.ride.kind].height - 0.09 - geometry.boundingBox!.max.y * SEATED) : y, z + (real ? 0.21 : 0) - 0.85);
   }
 
   /** Frees the shapes this car had to itself. The shared ones stay. */
@@ -139,7 +154,7 @@ export class CarBody {
         this.dents = null;
       }
     }
-    const now = `${ride.occupant === 'player' ? JSON.stringify(this.finish.own.dyed) : ''}${ride.burnt} ${ride.health < SHATTERS} ${ride.occupant} ${ride.face}`;
+    const now = `${ride.occupant === 'player' ? JSON.stringify(this.finish.own.dyed) : ''}${ride.burnt} ${ride.health < SHATTERS} ${ride.occupant} ${ride.face} ${ride.rider}`;
     if (now === this.seen) return;
     this.seen = now;
     this.paint.material = ride.burnt ? this.finish.charred : this.finish.paint(ride.color);
@@ -149,6 +164,7 @@ export class CarBody {
       Object.assign(this.person, this.finish.person(ride.occupant, ride.face));
       this.sitDown();
     }
+    this.seatRider();
   }
 }
 

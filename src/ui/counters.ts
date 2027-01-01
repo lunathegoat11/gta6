@@ -1,4 +1,5 @@
 import { ENOUGH } from '../player/drink';
+import { RENT, type Living } from '../life/home';
 import type { Player } from '../player/player';
 import { GARMENTS, type Wardrobe } from '../player/wardrobe';
 import { GUNS, SPECS, type Arsenal, type Gun } from '../weapons/arsenal';
@@ -36,6 +37,12 @@ export interface Customer {
   drank(booze: number): void;
   /** How much of it is in them already. */
   had(): number;
+  /** Something to eat: how filling it is. */
+  ate(amount: number): void;
+  /** Starts a delivery shift. Returns what the boss says. */
+  hire(): string;
+  /** What the store says about working there. */
+  work(): string;
   /** Money changed hands, or didn't. */
   paid(did: boolean): void;
 }
@@ -103,16 +110,66 @@ export function counterOf(kind: ShopPlan['kind'], c: Customer): Counter {
   return {
     title: bar ? 'Afterimage' : 'Corner Store',
     greeting: bar ? 'What are you having?' : 'Hey boss. What can I get you?',
-    offers: () => goods.map((g) => ({ ...g, tag: 'buy' })),
+    offers: () => [...goods.map((g) => ({ ...g, tag: 'buy' })), ...(bar ? [] : [{ name: 'Work: deliver food', note: c.work(), price: 0, label: 'Shift', tag: 'start', color: 0x2f6f4a }])],
     buy: (i) => {
-      const g = goods[i]!;
+      const g = goods[i];
+      if (!g) return c.hire();
       if ('booze' in g && (g.booze as number) > 0 && c.had() >= ENOUGH) return 'You have had enough, friend. Have a water.';
       if (!pay(g.price)) return POOR;
       player.health = Math.min(1, player.health + g.health);
       if ('booze' in g) c.drank(g.booze as number);
+      if (!bar) c.ate([0.12, 0.35, 0.6, 0][i]!);
       if (!bar) return 'Have a good one.';
       const had = c.had();
       return had > 0.75 ? 'Last one. I mean it.' : had > 0.45 ? 'Slow down a little.' : 'Cheers.';
+    },
+  };
+}
+
+export interface Tenant {
+  living: Living;
+  arsenal: Arsenal;
+  paid(did: boolean): void;
+  /** Off to bed. */
+  sleep(): void;
+}
+
+/** The door of the Houston Arms. */
+export function homeCounter({ living, arsenal, paid, sleep }: Tenant): Counter {
+  const pay = (price: number): boolean => {
+    const can = arsenal.cash >= price;
+    if (can) arsenal.cash -= price;
+    paid(can);
+    return can;
+  };
+  return {
+    title: living.home ? 'Home' : 'Houston Arms',
+    verb: 'confirm',
+    greeting: living.home ? `Day ${living.day}. ${living.owed ? `You owe $${living.owed}.` : 'The rent is paid.'}` : 'Studio on the third floor. No pets, no questions.',
+    offers: () => living.home ? [
+      { name: 'Sleep until morning', note: `Rested, healed and saved. Rent is $${RENT.day} a day`, price: 0, label: 'Bed', tag: 'sleep', color: 0x35507a },
+      { name: 'Cook dinner', note: 'Rice and beans, the good kind', price: 9, tag: 'eat', color: 0xc7792a },
+      { name: 'Pay what you owe', note: living.owed ? 'Before the landlord asks again' : 'Nothing at the moment', price: living.owed, label: 'Even', tag: 'rent', color: 0x6b6558 },
+    ] : [{ name: 'Rent the studio', note: `Then $${RENT.day} a day, paid when you wake up`, price: RENT.move, tag: 'sign', color: 0x2f6f4a }],
+    buy: (i) => {
+      if (!living.home) {
+        if (!pay(RENT.move)) return 'Come back with the first month.';
+        living.move();
+        return 'Welcome home. Here are the keys.';
+      }
+      if (i === 0) {
+        sleep();
+        return 'Good night.';
+      }
+      if (i === 1) {
+        if (!pay(9)) return 'The fridge is empty, and so are your pockets.';
+        living.eat(0.7);
+        return 'Smells like home.';
+      }
+      if (!living.owed) return 'You are all paid up.';
+      if (!pay(living.owed)) return 'Not enough yet.';
+      living.owed = 0;
+      return 'That is settled.';
     },
   };
 }

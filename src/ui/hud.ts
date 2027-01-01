@@ -1,7 +1,7 @@
 const HELP = {
   walk: [['Click', 'to look with the mouse, or drag'], ['W A S D', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['Click', 'punch or shoot'], ['Right click or X', 'aim'], ['Tab', 'guns'], ['R', 'reload'], ['M', 'sound'], ['O', 'options'],
-    ['E', 'get in, or steal a car'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
-  drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'],
+    ['E', 'get in, or steal a car'], ['J', 'end your shift'], ['T', 'reset the street and car'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
+  drive: [['W', 'gas'], ['S', 'brake, reverse'], ['A D', 'steer'], ['Space', 'handbrake'], ['E', 'get out, or bail out'], ['J', 'taxi shift'],
     ['R', 'repair the car'], ['T', 'reset the street'], ['Scroll', 'zoom'], ['F', 'fly camera'], ['H', 'hide']],
   fly: [['Mouse', 'look'], ['W A S D', 'fly'], ['E', 'up'], ['Q', 'down'], ['Shift', 'faster'],
     ['Scroll', 'speed'], ['F', 'back to playing'], ['H', 'hide']],
@@ -18,6 +18,9 @@ export function addHud(root: HTMLElement) {
     return el;
   };
   const help = add('hud help');
+  const living = add('living');
+  living.hidden = true;
+  let lived = '';
   const speed = add('speed');
   const prompt = add('prompt');
   const body = add('body');
@@ -126,7 +129,8 @@ export function addHud(root: HTMLElement) {
       dialogue.replaceChildren(el('b', box.who, 'who'), el('p', box.line), ...(answers.length ? answers : [el('small', 'E  Continue')]));
     },
     /** Eyes shut: passed out. */
-    setSleep(on: boolean): void {
+    setSleep(on: boolean, text = 'Lights out'): void {
+      if (on) sleep.textContent = text;
       sleep.classList.toggle('on', on);
     },
     /** How drunk the player is, 0 to 1, and what that is called. */
@@ -179,6 +183,15 @@ export function addHud(root: HTMLElement) {
       }
       const left = rounds ? (reloading ? 'Reloading' : `${rounds.loaded} / ${rounds.spare}`) : '';
       if (ammo.textContent !== left) ammo.textContent = left;
+    },
+    /** Day, food and energy. Nothing for those without an ordinary life. */
+    setLiving(now: { day: number; food: number; energy: number } | null): void {
+      living.hidden = !now;
+      if (!now) return;
+      const key = `${now.day} ${Math.round(now.food * 40)} ${Math.round(now.energy * 40)}`;
+      if (key === lived) return;
+      lived = key;
+      living.innerHTML = `Day ${now.day}${([['Food', now.food], ['Energy', now.energy]] as const).map(([name, share]) => `<label class="${share < 0.2 ? 'low' : ''}">${name}<i><u style="width:${Math.round(share * 100)}%"></u></i></label>`).join('')}`;
     },
     /** Off, or the gap between its lines in pixels. */
     setCrosshair(gap: number | null, onTarget: boolean): void {

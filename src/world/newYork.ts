@@ -1,6 +1,7 @@
 import { Color } from 'three';
+import { DOOR } from '../life/home';
 import type { BlockBuilder } from './block';
-import { AVENUE, AVENUE_X, BLOCK_Z, HALF_X, STREET, STREET_Z } from './grid';
+import { AVENUE, AVENUE_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } from './grid';
 import { BRICKS, FLOOR, SHOP } from './look';
 import { BRIDGE, BROOKLYN, HIGHWAY, HIGHWAY_LANES, LIMITS, PIER, RIVER, bridgeHalf, bridgeHeight } from './places';
 import { Random } from './random';
@@ -30,6 +31,7 @@ export function buildNewYork(b: BlockBuilder): void {
   skyline(b, rnd);
   streetSigns(b);
   streetLife(b);
+  houstonArms(b);
   closures(b);
 }
 
@@ -420,6 +422,25 @@ function streetLife(b: BlockBuilder): void {
     b.steam.push({ x, y: 0.05, z });
   }
   b.city.add('subway', -38, 2.95, -27.2, 1.9, Math.PI);
+}
+
+/** An apartment house with a canopy out to the curb, as uptown has them. */
+function houstonArms(b: BlockBuilder): void {
+  const { x } = DOOR;
+  const wall = -(HALF_Z - 4.5);
+  b.boxes.stand(x, CURB, wall - 0.1, 2.5, 3, 0.24, 0x2a2622);
+  b.boxes.stand(x, CURB, wall - 0.2, 1.3, 2.4, 0.12, 0x17402c);
+  b.boxes.stand(x + 0.45, CURB + 1.05, wall - 0.3, 0.06, 0.26, 0.08, 0xc9a24a);
+  for (const s of [-0.9, 0.9]) b.boxes.stand(x + s, CURB + 1.7, wall - 0.26, 0.16, 0.34, 0.14, 0xffe2a8);
+  b.boxes.stand(x, CURB + 2.72, wall - 2, 2.5, 0.12, 3.7, 0x17402c);
+  for (const s of [-1, 1]) {
+    b.boxes.stand(x + s * 1.22, CURB + 2.36, wall - 2, 0.06, 0.4, 3.7, 0x17402c);
+    b.staves.stand(x + s * 1.1, CURB, wall - 3.7, 0.07, 2.7, 0.07, 0xc9a24a);
+    b.post(x + s * 1.1, CURB, wall - 3.7, 0.12, 2.7);
+  }
+  b.boxes.stand(x, CURB + 2.3, wall - 3.86, 2.5, 0.5, 0.06, 0x17402c);
+  b.city.add('arms', x, CURB + 2.55, wall - 3.91, 2.3, Math.PI);
+  b.paint.stand(x, CURB, wall - 2, 1.5, 0.02, 3.5, 0x6e1512);
 }
 
 /** Where the built city ends, the road is closed. */

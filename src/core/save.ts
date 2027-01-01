@@ -1,4 +1,5 @@
 import type { Memory } from '../mission/dialogue';
+import type { Life } from '../life/home';
 import type { Gun } from '../weapons/arsenal';
 
 const KEY = 'crosstown-game';
@@ -15,6 +16,8 @@ export interface Saved {
   guilt: number;
   kills: number;
   memory: Memory;
+  /** Missing in games saved before there was an ordinary life to lead. */
+  life?: Partial<Life>;
 }
 
 export function readSave(): Saved | null {
