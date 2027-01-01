@@ -1,6 +1,6 @@
 # Where Crosstown stands
 
-Updated December 31, 2026, after a full review. Everything is committed on this branch. Nothing is pushed.
+Updated January 1, 2027, after the second night. Everything is committed on this branch. Nothing is pushed.
 
 ## Run it
 
@@ -8,15 +8,30 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 160 tests, one to three minutes
+npm test           # 178 tests, one to three minutes
 npm run build
+ios/install.sh     # puts the app on your iPhone, which has to be connected and unlocked
 ```
 
-On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 200 to 700 draw calls and 2 to 4.5 million triangles.
+On an Apple M5 MacBook Air it holds 60 FPS in every district and every kind of weather.
+
+## New since yesterday
+
+- Crashes fold metal: panels crease, hang loose and fall off, glass cracks, wheels go askew (`src/vehicle/bodywork.ts`)
+- People in every district. Each has a face, a place and a route of their own; only those within about 90 m are really
+  there, the rest wait until you get close (`src/people/residents.ts`)
+- The garage is a building you drive into. The mission that left the car in the middle of the street now ends there
+- Side jobs with levels: paramedic, vigilante, three street races, a car list, 20 hidden packages
+- Day and night, rain, storms, fog and snow. Street lights, lit windows, puddles
+- New screens and lettering: bars, six stars, map with routes, phone, pause menu, stats. Failed missions can be tried again
+- Three radio stations, horn, stamina, and focus to slow time down
+- Strangers to talk to, thieves, food carts, a hospital where you wake up after being knocked out
+- Trees and lamps are solid
+- An iPhone app (`ios/`), hidden behind a children's game called Crossroads (`src/kids/`)
 
 ## Works
 
-- 18+ screen, one city block, walking, driving with crashes, dents, fire and explosions, stealing cars, traffic with lights
+- 18+ screen, walking, driving with crashes, dents, fire and explosions, stealing cars, traffic with lights
 - A New York street: modelled brick fronts, fire escapes, lit shops, trees, real sky and low sun (docs/ASSETS.md)
 - New York around it (`src/world/newYork.ts`, places and heights in `places.ts`): FDR Drive with its own fast traffic and
   tunnels, the East River, a pier, the Brooklyn Bridge to drive over, a few streets of Brooklyn, the skyline with the
@@ -29,40 +44,39 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 20
   name cost you the job; honest work slowly mends your name
 - Seven cars with their own shape and handling: Mustang, Camry, Crown Victoria taxi and NYPD, Tahoe, 911, Transit.
   Names are in one place, `NAMES` in `src/vehicle/ride.ts`
-- Police: 1 to 5 stars. They always hear where you are, roughly at one star and live at five, and people nearby point
+- Police: 1 to 6 stars. They always hear where you are, roughly at one star and live at five, and people nearby point
   you out. From four stars on special units with rifles and helicopters, which can be shot down (docs/POLICE.md)
 - Crashes cost by speed: nothing at 5 mph, a wreck at 60, death at 90 into a wall. The other car and the driver suffer too
-- Wasted screen, and a reputation from Clean to Irredeemable. The last one is for good (T resets it)
+- Wasted screen, and a reputation from Clean to Irredeemable. The last one is for good, until you start over
 - People: walk, look, flee, fight, fall. They react to bumps, punches, explosions, crashes and cars coming at them
-- Everyone on foot except the police is guided by a navmesh and Detour's crowd (recast-navigation, MIT): around the block
+- Everyone on foot except the police is guided by a navmesh and Detour's crowd (recast-navigation, MIT): all over the city
   on the sidewalks, past each other, away from shots and speeding cars. Rapier moves the bodies. `src/nav/`; N draws it
   while developing
 - Realistic people: 27 characters from Microsoft Rocketbox. They blink, talk and
   scream, sit at the wheel, and show bought clothes and wounds. Dana is one of them
 - Punching: click, or Q
-- Hollow Point Guns, a shop you can walk into (green dot on the radar): clerk, menu, money, ammunition. Four guns:
+- Hollow Point Guns, a shop you can walk into: clerk, menu, money, ammunition. Four guns:
   Glock 17, MP5, Remington 870, Colt M4. Names, prices and power are in `SPECS` in `src/weapons/arsenal.ts`
 - Gun wheel on Tab, empty until you buy something. Aiming over the shoulder, reloading, recoil, head shots
 - You start with $800. The errand pays $2,500. Getting arrested or knocked out costs a tenth of your money, $500 at most.
   You keep your guns
 - Dana's story: five jobs with choices that are remembered, three endings, then deliveries. Script in
   `src/mission/story.ts`, engine in `mission.ts`
-- The game saves money, guns, clothes and story in the browser. Options on O: shake, volume, mouse, no flashing lights,
-  start over
+- The game saves money, guns, clothes and story in the browser. Settings on Esc: shake, volume, mouse, weather,
+  no flashing lights, start over
 - Blood that spreads, runs down walls, dries, and soaks through clothes
 - Clothes shop with real brands, corner store, and a nightclub with a DJ, a stage crew, a bar and a bouncer
 - Robbery: hold a gun on someone. Clerks have more, and an alarm button. Body armor at the gun shop
 
 ## Weak or missing
 
-- Brooklyn has traffic but nobody on foot yet, and no doors. Pedestrians only walk around our own block
-- Traffic uses the bridge, the highway and the circuit around the block. The other side streets are empty
-
+- The iPhone app has only run in Apple's simulator, at 52 to 54 FPS. On a real iPhone the speed and heat are unknown. The
+  picture gets softer by itself when the phone can't keep up
+- Radio, horn, rain and thunder were never listened to, only checked in code
+- Only the shops on our block have doors. Elsewhere the ground floors are pictures, which shows up close
 - You can't shoot from a car, and guns have no reloading movement, only the sound and the wait
-- Nobody has a voice; mouths move without sound. Every other shop window shows the same shelves
-- The buildings beyond our block are pictures on boxes; it shows on corners you drive past
-- One block to walk around. The others are there but closed
-- Crashes, punches and falls are real recordings. City, engine, tires, sirens, shots and explosions are still generated in code. No voices. Everything was checked by measuring, not by ear
+- Nobody has a voice; mouths move without sound. Many shop windows show the same shelves
+- Crashes, punches and falls are real recordings. City, engine, tires, sirens, shots and explosions are generated in code
 
 ## Before pushing to a public repository
 

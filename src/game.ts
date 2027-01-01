@@ -4,7 +4,7 @@ import { OctahedronGeometry, MathUtils, PointLight,
   Quaternion, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { QUALITY, TOUCH, host } from './core/device';
-import { TouchControls } from './ui/touch';
+import { choicesIn, TouchControls } from './ui/touch';
 import { Thinner } from './world/thin';
 import { CrashFeel } from './core/crashFeel';
 import { ChaseCamera, FlyCamera, FollowCamera, TalkCamera } from './core/cameras';
@@ -32,7 +32,7 @@ import { placeName, type Blip } from './ui/cityMap';
 import { Vigor } from './player/vigor';
 import { restoreStats, stats } from './core/stats';
 import { showProgress } from './ui/warning';
-import { route } from './police/streets';
+import { onRoad, route } from './police/streets';
 import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
@@ -447,7 +447,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if ((sinceWay += dt) < 0.5) return;
     sinceWay = 0;
     const to = goalSet ?? (gigs.gig === 'race' ? null : gigs.goal) ?? work.stop ?? (mission.phase === 'idle' ? null : mission.mark);
-    way = to && Math.hypot(to.x - at.x, to.z - at.z) > 14 ? [{ x: at.x, z: at.z }, ...route(at, to), { x: to.x, z: to.z }] : [];
+    // Out to the road first, then along it.
+    const start = onRoad(at.x, at.z);
+    way = to && Math.hypot(to.x - at.x, to.z - at.z) > 14 ? [{ x: at.x, z: at.z }, { x: start.x, z: start.z }, ...route(at, to), { x: to.x, z: to.z }] : [];
   };
   const aim = (at: { x: number; z: number }, what: string) => {
     goalSet = { x: at.x, z: at.z };
@@ -760,6 +762,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (input.takePress('KeyM') && !mission.talk) stop('Map');
     if (pause.open) return;
     usePhone();
+    root.classList.toggle('shopping', shop.open);
     if (bareFor > 0) {
       bareFor -= dt;
       hud.hide(bareFor > 0);
@@ -938,8 +941,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const race = driving && !flying && mission.phase === 'idle' && !work.job ? gigs.raceHere() : null;
     const offered = driving && !gigs.gig && !work.job && mission.phase === 'idle' && sim.police.stars === 0 ? (gigs.offer()?.name ?? (car.ride.kind === 'cab' ? 'Start a taxi shift' : '')) : '';
     const jobs = car.velocity.length() < 1.5 && offered ? `J  ${offered}` : '';
-    promptNow = mission.again > 0 && !work.job && player.health > 0 ? 'Press Enter to try again' : flying || shop.open || phone.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : '') || (services.length ? services.map((s) => s.text).join('     ') : '') || (race ? `E  Race: ${race.name}` : '') || jobs || (sim.standInReach() >= 0 ? 'E  Buy food' : '') || (!driving && downtown.stranger() ? 'E  Talk' : '');
-    hud.setPrompt(TOUCH && /^[A-Z] {2}/.test(promptNow) ? '' : promptNow);
+    promptNow = mission.again > 0 && !work.job && player.health > 0 ? (TOUCH ? 'Enter  Try again' : 'Press Enter to try again') : flying || shop.open || phone.open || mission.talk ? '' : talk && mission.offer !== 'dana' ? talk : counter ? { guns: 'E  Buy guns', clothes: 'E  Try on clothes', market: 'E  Buy food', club: 'E  Order a drink' }[counter.plan.kind] : talk || (atHome() ? (living.home ? 'E  Go home' : 'E  Rent a studio') : '') || door || (stuck ? 'R  Flip the car back' : '') || (services.length ? services.map((s) => s.text).join('     ') : '') || (race ? `E  Race: ${race.name}` : '') || jobs || (sim.standInReach() >= 0 ? 'E  Buy food' : '') || (!driving && downtown.stranger() ? 'E  Talk' : '');
+    hud.setPrompt(TOUCH && choicesIn(promptNow).length > 0 ? '' : promptNow);
     hud.setWarning(driving && car.ride.burning ? `On fire! Get out: ${Math.ceil(car.ride.fuse)}` : '');
     follow.steady = follow.close > 0.5 ? 0.55 : 1;
     if (!flying && !driving && !wheel.open && !shop.open && !mission.talk) follow.turn(input);
@@ -949,6 +952,18 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const dead = player.health <= 0 && !sim.driving;
     if (dead && dying === 0) sound.toll();
     dying = dead ? dying + dt : 0;
+    if (dead) vigor.focused = false;
+    if (dead && player.posture === 'out' && player.outFor > 4.3 && !sim.drowned) {
+      // Whoever goes down in this town wakes up on 14th Street.
+      sim.police.reset();
+      player.placeAt(spot.set(HOSPITAL.x, 0.25, HOSPITAL.z + 1.2));
+      player.heading = Math.PI;
+      player.health = 1;
+      player.wounds.length = 0;
+      climate.hour = (climate.hour + 3) % 24;
+      follow.reset(0);
+      hud.notify('St. Brigid Hospital', 'They kept your shoes dry and sent you a bill');
+    }
     renderer.domElement.classList.toggle('dying', dead);
     unspent += dt * feel.timeScale(dt) * (wheel.open ? 0.12 : dead && dying < 2.4 ? 0.28 : vigor.pace); // the world waits while one chooses
     while (unspent >= TICK) {

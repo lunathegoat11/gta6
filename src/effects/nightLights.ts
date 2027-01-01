@@ -104,7 +104,7 @@ export class NightLights {
       l.position.set(g.x, g.bulb - 0.5, g.z);
       // Comes up as one walks toward it, so nothing jumps when the closest ones change.
       const far = Math.hypot(g.x - camera.position.x, g.z - camera.position.z);
-      l.intensity = 46 * power * Math.min(1, Math.max(0, (70 - far) / 30));
+      l.intensity = 46 * power * Math.min(1, ((g.bulb - g.y) / 7.5) ** 1.6) * Math.min(1, Math.max(0, (70 - far) / 30));
     });
 
     const put = (i: number, at: Vector3, turn: Quaternion, kind: keyof typeof SIZES, broken: readonly boolean[], on: boolean) => {

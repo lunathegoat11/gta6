@@ -160,7 +160,7 @@ export class Gunfire {
 
     this.holes = new InstancedMesh(
       new PlaneGeometry(1, 1),
-      new MeshStandardMaterial({ map: holeTexture(), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), HOLES,
+      new MeshStandardMaterial({ map: holeTexture(), color: 0x77756f, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), HOLES,
     );
     this.holes.frustumCulled = false;
     this.holes.receiveShadow = true;

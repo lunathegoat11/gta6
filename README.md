@@ -11,31 +11,44 @@ npm run dev
 Then open the address it prints. `npm run build` makes the production version in `dist/`, and
 `npm test` runs the physics and traffic tests.
 
-## The block
+## The city
 
-Four places have open doors and a dot on the radar: Hollow Point Guns (green), Threadbare for clothes (blue), the Corner
-Store for food (yellow) and the club, Afterimage (pink). Point a gun at anyone within a few steps, or at whoever is
-behind a counter, and they hand over their money.
+Four places have open doors and a mark on the map: Hollow Point Guns, Threadbare for clothes, the Corner Store for food and
+the club, Afterimage. There is also a garage that repairs and repaints, a hospital, food carts and a studio to rent. Point
+a gun at anyone within a few steps, or at whoever is behind a counter, and they hand over their money.
 
 ## Controls
 
 | Key | On foot | Driving |
 | --- | --- | --- |
 | W A S D | walk | gas, brake, steer |
+| Shift | run | |
 | Space | jump | handbrake |
 | Click | punch, or shoot with a gun in hand | |
-| Q | punch | |
+| Q | punch | horn, or siren |
 | Right mouse (hold) or X (on and off) | aim | |
 | Tab (hold) | gun wheel: move the mouse or press A and D, let go to pick | |
-| M | sound on or off | sound on or off |
-| E | get in, steal a car from its driver, buy at a counter, or go home | get out, or bail out if the car is moving |
-| J | end your shift | start or end a taxi shift, in a yellow cab |
-| R | reload | repair the car and put it back on its wheels |
+| E | talk, buy, go home, get in, steal a car from its driver | get out, or bail out if the car is moving |
+| R | reload | when stopped: repair the car and put it back on its wheels; in the garage: repair and repaint |
+| J | end your shift | start or end the job that goes with this car |
+| V | | change the radio |
+| C | focus: slow time down | focus |
 | 1 to 4, E | answer, go on in a conversation | |
-| O | options, and start the story over | options |
-| T | reset the street, wrecks and the car | reset the street and wrecks |
-| F | fly camera | fly camera |
-| H | show or hide help | show or hide help |
+| Enter | try a failed mission again | hand a car over in the garage |
+
+Anywhere: P phone, M map, Esc pause and settings, G says again what to do, H shows the keys.
 
 A badly damaged car catches fire. From then on it has eight seconds before it explodes, and repairing it is no longer
 possible.
+
+## On an iPhone
+
+The app opens as Crossroads, a small game about driving around and collecting coins. Crosstown is behind Settings,
+Developer, Developer mode, and asks for Face ID. Leaving the app goes back to Crossroads.
+
+```bash
+ios/install.sh         # builds it and puts it on the paired iPhone
+ios/install.sh build   # only builds it
+```
+
+It needs Xcode and xcodegen. To try the touch controls in a browser, add `?touch` to the address.

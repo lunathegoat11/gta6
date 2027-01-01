@@ -40,7 +40,7 @@ export class TouchControls {
 
   constructor(root: HTMLElement, private input: Input, canvas: HTMLCanvasElement, menu: { pause(): void; phone(): void; weapon(): void }) {
     this.el.className = 'touch';
-    this.el.innerHTML = '<div class="stick"><i></i></div><div class="pad"></div><div class="pad top"></div><button type="button" class="do" hidden></button>';
+    this.el.innerHTML = '<div class="stick"><i></i></div><div class="pad"></div><div class="pad top"></div><div class="acts"></div>';
     root.append(this.el);
     this.stick = this.el.querySelector('.stick')!;
     this.knob = this.stick.querySelector('i')!;
@@ -97,12 +97,13 @@ export class TouchControls {
     tap('weapon', 'Next weapon', 'gun', menu.weapon, pad);
     tap('phone', 'Phone', 'phone', menu.phone, top);
     tap('pause', 'Pause', 'pause', menu.pause, top);
-    const act = this.el.querySelector<HTMLButtonElement>('.do')!;
-    act.addEventListener('pointerdown', (e) => {
+    const acts = this.el.querySelector<HTMLElement>('.acts')!;
+    acts.addEventListener('pointerdown', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('.do');
+      if (!act) return;
       e.preventDefault();
-      input.press((act.dataset['key'] as GameKey) || 'KeyE');
+      input.press(act.dataset['key'] as GameKey);
     });
-    this.buttons.set('do', act);
 
     // The left half moves, the right half looks.
     canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
@@ -160,7 +161,6 @@ export class TouchControls {
   /** Once a frame. */
   update(h: Hands): void {
     this.talking = h.talking;
-    const m = /^([A-Z]) {2}(.+)$/.exec(h.prompt);
     const key = JSON.stringify(h);
     if (key === this.shown) return;
     this.shown = key;
@@ -169,13 +169,25 @@ export class TouchControls {
       jump: !h.driving, fire: !h.driving, aim: !h.driving && h.armed, reload: !h.driving && h.armed, weapon: !h.driving && h.owns,
       gas: h.driving, brake: h.driving, hand: h.driving, horn: h.driving, out: h.driving, radio: h.driving, flip: h.driving && h.flip, job: h.job, focus: true, phone: true, pause: true,
     };
-    for (const [name, b] of this.buttons) if (name !== 'do' && b.hidden !== !on[name]) b.hidden = !on[name];
+    for (const [name, b] of this.buttons) if (b.hidden !== !on[name]) b.hidden = !on[name];
     this.buttons.get('aim')!.classList.toggle('down', h.aiming);
-    const act = this.buttons.get('do')!;
-    act.hidden = !m || h.away;
-    if (m) {
-      act.textContent = m[2]!;
-      act.dataset['key'] = `Key${m[1]}`;
-    }
+    // One button for each thing that can be done here.
+    const acts = this.el.querySelector<HTMLElement>('.acts')!;
+    acts.replaceChildren(...(h.away ? [] : choicesIn(h.prompt)).map(({ key: code, text }) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'do';
+      b.dataset['key'] = code;
+      b.textContent = text;
+      return b;
+    }));
   }
+}
+
+/** "E  Talk     Enter  Hand it over" as keys and words. Empty if the prompt isn't about keys. */
+export function choicesIn(prompt: string): { key: GameKey; text: string }[] {
+  return prompt.replace(/\*\w:([^*]+)\*/g, '$1').split(/ {4,}/).flatMap((part) => {
+    const m = /^([A-Z]|Enter) {2}(.+)$/.exec(part.trim());
+    return m ? [{ key: (m[1] === 'Enter' ? 'Enter' : `Key${m[1]}`) as GameKey, text: m[2]! }] : [];
+  });
 }

@@ -1,3 +1,4 @@
+import { TOUCH } from '../core/device';
 import { ICONS } from './cityMap';
 
 /** One line of a page on the phone. */
@@ -18,6 +19,10 @@ export class Phone {
     this.el.setAttribute('aria-label', 'Phone');
     root.append(this.el);
     this.el.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.phone-back')) {
+        if (!this.back()) this.toggle(false);
+        return;
+      }
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!t) return;
       this.at = Number(t.dataset['i']);
@@ -85,7 +90,7 @@ export class Phone {
     this.el.innerHTML = `<div class="screen"><div class="status"><span>${this.clock()}</span><span>5G</span></div>${app
       ? `<h3>${app.name}</h3><ul class="pagelist">${this.rows.length ? this.rows.map((r, i) => `<li data-i="${i}" class="${i === at && !r.still ? 'lit' : ''} ${r.still ? 'still' : ''}"><b><span>${text(r.name)}</span><span>${r.right ?? ''}</span></b>${text(r.note)}</li>`).join('') : `<li class="still">${app.empty ?? 'Nothing here yet.'}</li>`}</ul>`
       : `<h3>Hello</h3><div class="apps">${this.apps.map((a, i) => `<button type="button" class="app ${i === at ? 'lit' : ''}" data-i="${i}" style="--c:${a.color}"><svg viewBox="0 0 24 24"><path d="${ICONS[a.icon]}"/></svg>${a.name}</button>`).join('')}</div>`}
-      <div class="hint" style="margin-top:auto">${this.said ? text(this.said) : `<kbd>E</kbd>Open <kbd>Q</kbd>${app ? 'Back' : 'Put away'}`}</div></div>`;
+      <div class="hint" style="margin-top:auto">${this.said ? text(this.said) : TOUCH ? '' : `<kbd>E</kbd>Open <kbd>Q</kbd>${app ? 'Back' : 'Put away'}`}</div>${TOUCH ? `<button type="button" class="phone-back">${app ? 'Back' : 'Put away'}</button>` : ''}</div>`;
     this.el.querySelector('li.lit')?.scrollIntoView({ block: 'nearest' });
   }
 }

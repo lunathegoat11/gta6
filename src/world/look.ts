@@ -77,6 +77,12 @@ export function dry<T extends Material>(m: T): T {
   return m;
 }
 
+/** For people: no snow, and never quite lost in the dark. */
+export function lit<T extends Material>(m: T): T {
+  m.defines = { ...m.defines, NO_SNOW: '', PERSON: '' };
+  return m;
+}
+
 /** heading is where the sun should stand, as an angle from +x toward +z. */
 export async function loadLook(renderer: WebGLRenderer, heading: number): Promise<Look> {
   const textures = new TextureLoader();

@@ -28,3 +28,5 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .kb { position: fixed; display: grid; place-items: center; border-radius: 50%; background: #fff; font: 400 17px/1 'Titan One'; box-shadow: 0 5px 0 rgb(23 50 77 / 18%); touch-action: none; } .kb.down { transform: translateY(3px); box-shadow: 0 2px 0 rgb(23 50 77 / 18%); }
 .go { right: calc(var(--r) + 6px); bottom: calc(var(--b) + 8px); width: 96px; height: 96px; background: #2fb344; color: #fff; font-size: 25px; } .stop { right: calc(var(--r) + 116px); bottom: calc(var(--b) + 8px); width: 74px; height: 74px; background: #ff5b4a; color: #fff; } .honk { right: calc(var(--r) + 96px); bottom: calc(var(--b) + 94px); width: 66px; height: 66px; background: #ffc928; } .hop { right: calc(var(--r) + 14px); bottom: calc(var(--b) + 118px); width: 66px; height: 66px; background: #4aa8ff; color: #fff; }
 @media (prefers-reduced-motion: reduce) { .cheer.on { animation-timing-function: linear; } }
+
+.cars .locked { opacity: 1; background: color-mix(in srgb, var(--c) 45%, #fff); color: #17324d; text-shadow: none; box-shadow: inset 0 0 0 2px #d5deea; }

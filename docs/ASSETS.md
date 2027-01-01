@@ -12,6 +12,8 @@ Everything here is CC0 (free for any use, no credit needed) unless it says other
 | fire escape, hydrant, trash can, trash bag, air conditioner | Poly Haven models of those names, thinned out in Blender |
 | shop fronts, awnings, wall panels, street lamp, traffic signal | Made for this game in Blender |
 | `people.bin`, `people.json`, `textures/people/`: everybody | Microsoft Rocketbox characters, MIT licence, Copyright (c) 2020 Microsoft. Put into our pose by `tools/bake-people.mjs` |
+| `street-kit-lite.glb`, `trees-lite.glb` | The same two models with fewer triangles, for phones. Made with glTF Transform and meshoptimizer |
+| `public/fonts/`: Titan One, Archivo | Google Fonts, SIL Open Font License 1.1, licences next to the files |
 | `trees.glb` | Made for this game in Blender |
 | `helicopter.glb`, `rooms.glb`: furniture of the shops and the club | Made for this game in Blender |
 | `newyork.glb`: landmarks, bridge towers, signs' posts, street furniture | Made for this game in Blender. Signs and screens are drawn in code (`src/world/citySigns.ts`) |

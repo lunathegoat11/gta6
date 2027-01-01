@@ -1,3 +1,4 @@
+import { TOUCH } from '../core/device';
 import { GOALS, completion, stats } from '../core/stats';
 import { keepSettings, settings, type Settings } from '../core/settings';
 import { LIMITS } from '../world/places';
@@ -133,7 +134,7 @@ export class PauseMenu {
     const n = this.now!;
     this.el.innerHTML = `<header><div><h1>Crosstown</h1><nav>${TABS.map((t) => `<button type="button" data-tab="${t}" class="${t === this.tab ? 'lit' : ''}">${t}</button>`).join('')}</nav></div>
       <div class="who"><b>$${n.cash.toLocaleString('en-US')}</b><br>${n.day}, ${n.time}<br>${n.standing}</div></header><main></main>
-      <footer><button type="button" class="back" data-does="resume"><kbd>Esc</kbd>Back to the game</button><span><kbd>Tab</kbd>Next page</span>${this.tab === 'Map' ? '<span>Click the map to set a route. Drag to move, scroll to zoom.</span>' : ''}</footer>`;
+      <footer><button type="button" class="back" data-does="resume"><kbd>Esc</kbd>Back to the game</button><span><kbd>Tab</kbd>Next page</span>${this.tab === 'Map' ? `<span>${TOUCH ? 'Tap the map to set a route. Drag to move.' : 'Click the map to set a route. Drag to move, scroll to zoom.'}</span>` : ''}</footer>`;
     const main = this.el.querySelector('main')!;
     this.canvas = null;
     if (this.tab === 'Map') return this.map(main);

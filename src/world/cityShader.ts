@@ -44,7 +44,9 @@ export function teachMaterials(): void {
   (ShaderChunk as Record<string, string>)['fog_pars_fragment'] = CITY;
   // The sky the city reflects goes dark and blue at night.
   swap('envmap_physical_pars_fragment', 'envMapColor.rgb * envMapIntensity', 'envMapColor.rgb * envMapIntensity * mix(vec3(1.0), vec3(0.06, 0.078, 0.135), cityNight())');
-  (ShaderChunk as Record<string, string>)['envmap_physical_pars_fragment'] = CITY + ShaderChunk.envmap_physical_pars_fragment;
+  // People stand out from the dark a little more than walls do, as they would on film.
+  swap('envmap_physical_pars_fragment', 'vec3(0.06, 0.078, 0.135)', 'CITY_DARK');
+  (ShaderChunk as Record<string, string>)['envmap_physical_pars_fragment'] = '#ifdef PERSON\n#define CITY_DARK vec3(0.2, 0.215, 0.29)\n#else\n#define CITY_DARK vec3(0.06, 0.078, 0.135)\n#endif\n' + CITY + ShaderChunk.envmap_physical_pars_fragment;
   // Snow lies on whatever faces up, thinner where it is steep.
   (ShaderChunk as Record<string, string>)['normal_fragment_maps'] = `${ShaderChunk.normal_fragment_maps}
 #if defined( STANDARD ) && ! defined( NO_SNOW )
