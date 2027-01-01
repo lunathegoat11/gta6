@@ -46,7 +46,7 @@ export class CarModel {
     const point = this.up.copy(impact.point).sub(car.position).applyQuaternion(this.flat);
     point.y += RIDE;
     this.garage.bodyOf(car.ride).crumple(
-      point, new Vector3().copy(impact.direction).applyQuaternion(this.flat), impact.strength, impact.spread,
+      point, new Vector3().copy(impact.direction).applyQuaternion(this.flat), impact.strength, impact.spread, impact.before,
     );
   }
 
@@ -71,7 +71,10 @@ export class CarModel {
       const length = car.vehicle.wheelSuspensionLength(i) ?? 0.2;
       const hub = this.hubs[i]!;
       hub.position.set(w.x, MathUtils.damp(hub.position.y, -0.17 - length, 30, dt), w.z);
-      hub.rotation.y = w.front ? car.steering : 0;
+      const bent = body.askew(i);
+      const side = i % 2 ? -1 : 1;
+      hub.position.z -= (w.front ? 1 : -1) * bent * 0.13;
+      hub.rotation.set(0, (w.front ? car.steering : 0) - side * bent * 0.34, side * bent * 0.2, 'YXZ');
       // The rear wheels stop when locked and race when spun up.
       const surface = w.front ? car.speed : car.rearSpin;
       this.spin[i] = (this.spin[i]! + (surface / WHEEL_RADIUS) * dt) % (Math.PI * 2);

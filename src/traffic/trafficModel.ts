@@ -31,6 +31,7 @@ export class TrafficModel {
   private part = new Matrix4();
   private wheelTurn = new Quaternion();
   private roll = new Quaternion();
+  private camber = new Quaternion();
   private place = new Vector3();
   private scale = new Vector3();
   private one = new Vector3(1, 1, 1);
@@ -75,7 +76,7 @@ export class TrafficModel {
       body.update();
       body.near = this.at.distanceToSquared(eye) < SEE_DRIVER ** 2;
       this.whole.compose(this.at, this.turn, this.one);
-      this.drawWheels(car, i, dt);
+      this.drawWheels(car, body, i, dt);
       this.drawLamps(car, body, i);
 
       // The patch stays flat on the road, and shrinks away when the car is thrown up or onto its side.
@@ -89,7 +90,7 @@ export class TrafficModel {
     for (const mesh of [this.wheels, this.lamps, this.shadows]) mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private drawWheels(car: TrafficCar, i: number, dt: number): void {
+  private drawWheels(car: TrafficCar, body: CarBody, i: number, dt: number): void {
     const speed = car.velocity.dot(car.forward);
     this.spin[i] = (this.spin[i]! + (speed / WHEEL) * dt) % (Math.PI * 2);
     this.steer[i]! += (Math.atan(car.bend * AXLE * 2) - this.steer[i]!) * Math.min(1, dt * 10);
@@ -97,8 +98,12 @@ export class TrafficModel {
     this.roll.setFromAxisAngle(SIDE, this.spin[i]!);
     for (let w = 0; w < 4; w++) {
       const front = w < 2;
-      this.wheelTurn.setFromAxisAngle(UP, front ? this.steer[i]! : 0).multiply(this.roll);
-      this.place.set((w % 2 ? -1 : 1) * (car.halfWidth - 0.12), WHEEL, front ? axle : -axle);
+      const bent = body.askew(w);
+      const side = w % 2 ? -1 : 1;
+      this.wheelTurn.setFromAxisAngle(UP, (front ? this.steer[i]! : 0) - side * bent * 0.34);
+      if (bent) this.wheelTurn.multiply(this.camber.setFromAxisAngle(AHEAD, side * bent * 0.2));
+      this.wheelTurn.multiply(this.roll);
+      this.place.set(side * (car.halfWidth - 0.12), WHEEL, (front ? 1 : -1) * (axle - bent * 0.13));
       this.part.compose(this.place, this.wheelTurn, this.one).premultiply(this.whole);
       this.wheels.setMatrixAt(i * 4 + w, this.part);
     }
@@ -136,3 +141,4 @@ export class TrafficModel {
 
 const UP = new Vector3(0, 1, 0);
 const SIDE = new Vector3(1, 0, 0);
+const AHEAD = new Vector3(0, 0, 1);

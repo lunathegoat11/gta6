@@ -24,6 +24,7 @@ import { TICK, createWorld, groups } from './core/physics';
 import { Blood } from './effects/blood';
 import { CrashEffects } from './effects/crashEffects';
 import { Gunfire } from './effects/gunfire';
+import { LooseParts } from './effects/looseParts';
 import { HelicopterView } from './effects/helicopterView';
 import { LightBars } from './effects/lightBars';
 import { Sound } from './audio/sound';
@@ -105,6 +106,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const carModel = new CarModel(garage);
   const skidMarks = new SkidMarks();
   const effects = new CrashEffects();
+  const looseParts = new LooseParts();
   const feel = new CrashFeel();
   const club = sim.shops.find((s) => s.plan.kind === 'club')!.plan;
   const clubLights = new ClubLights(club, 3.36);
@@ -118,7 +120,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const lightBars = new LightBars(traffic.patrols);
   const copters = sim.police.helicopters.map((h) => new HelicopterView(h, single(look, 'heli'), single(look, 'heli_rotor'), single(look, 'heli_tail')));
   const sound = new Sound();
-  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group, ...copters.map((c) => c.group));
+  scene.add(figure.root, figure.shadow, garage.group, carModel.root, carModel.shadow, skidMarks.mesh, effects.group, looseParts.group, trafficModel.group, blood.mesh, gunfire.group, lightBars.group, ...copters.map((c) => c.group));
 
   // The mission: a contact on the sidewalk and a drop-off, both marked with a glowing ring.
   const mission = new Mission(new Stage(sim));
@@ -695,6 +697,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     const road = groundBelow(carAt, 0.2);
     carModel.update(car, carAt, carTurn, road, dt);
+    garage.fallen((piece) => looseParts.add(piece));
+    looseParts.update(dt, groundBelow);
     garage.sweep();
     middle.set(0, -0.1, 0).applyQuaternion(carTurn).add(carAt);
     effects.burn(car.ride, nose.set(0, 0.25, car.halfLength - 0.7).applyQuaternion(carTurn).add(carAt), middle, car.velocity, road, camera.position, dt);
@@ -858,6 +862,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
     c.group.traverse((o) => { o.frustumCulled = false; });
   }
   for (const [kind, color] of [['police', 0xdfe3e8], ['suv', 0x0c0d0f], ['van', 0x0c0d0f]] as const) garage.bodyOf(new Ride(kind, color)).root.position.copy(camera.position).addScaledVector(middle, 9).setY(0);
+  // One wreck of every kind, for the folds, the torn metal and the cracked glass.
+  for (const kind of Object.keys(SIZES) as (keyof typeof SIZES)[]) {
+    const body = garage.bodyOf(new Ride(kind, 0x6e1512));
+    body.root.position.copy(camera.position).addScaledVector(middle, 9).setY(0);
+    body.crumple(new Vector3(0, 0.6, SIZES[kind].length / 2), new Vector3(0, 0, -1), 15, 0.9);
+    body.update();
+    body.fallen.length = 0;
+  }
   gunfire.fire({ from: middle.clone().multiplyScalar(5).add(camera.position), to: middle.clone().multiplyScalar(9).add(camera.position), normal: new Vector3(0, 1, 0), hit: null });
   gunfire.update(0.001);
   await renderer.compileAsync(scene, camera);

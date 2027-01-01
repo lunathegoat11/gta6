@@ -67,6 +67,8 @@ export interface Impact {
   strength: number;
   /** Half the width of the contact: 0 for a post, about 0.9 for a flat wall. */
   spread: number;
+  /** Speed this same crash had already taken in the ticks before. */
+  before?: number;
 }
 
 /** Nobody at the wheel of a car still rolling. */
@@ -362,7 +364,7 @@ export class Car {
     if (strength < TUNING.minorHit) return;
     this.hurt(strength);
     const spread = Math.max(...points.map((p) => p.distanceTo(point)));
-    this.impacts.push({ point, direction, strength, spread });
+    this.impacts.push({ point, direction, strength, spread, before: this.crash - strength });
     this.tipOver(point, direction, strength);
   }
 
