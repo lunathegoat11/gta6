@@ -1,5 +1,5 @@
 import {
-  Color, DataUtils, DoubleSide, EquirectangularReflectionMapping, Euler, MeshStandardMaterial, PMREMGenerator, RepeatWrapping, SRGBColorSpace,
+  CanvasTexture, Color, DataUtils, DoubleSide, EquirectangularReflectionMapping, Euler, MeshStandardMaterial, PMREMGenerator, RepeatWrapping, SRGBColorSpace,
   MeshBasicMaterial, TextureLoader, Vector3, type BufferGeometry, type DataTexture, type Material, type Mesh, type Texture, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -51,6 +51,25 @@ function findSun(sky: DataTexture): Vector3 {
   return new Vector3(Math.cos(around) * Math.cos(up), Math.abs(Math.sin(up)), Math.sin(around) * Math.cos(up));
 }
 
+/** Four by four windows, the glass taking this share of the width. */
+function towerWall(stone: string, glass: string, share: number): Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = stone;
+  c.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    c.fillStyle = glass;
+    c.globalAlpha = 0.7 + ((i * 7 + j * 5) % 4) * 0.1;
+    c.fillRect(i * 64 + 32 * (1 - share), j * 64 + 14, 64 * share, 42);
+  }
+  const map = new CanvasTexture(canvas);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
 /** heading is where the sun should stand, as an angle from +x toward +z. */
 export async function loadLook(renderer: WebGLRenderer, heading: number): Promise<Look> {
   const textures = new TextureLoader();
@@ -66,13 +85,14 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     return new MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, ...options });
   };
   const models = new GLTFLoader();
-  const [sky, kit, trees, shop, copter, rooms, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
+  const [sky, kit, trees, shop, copter, rooms, newYork, asphalt, pavement, stone, bark, leaves, shops, ...walls] = await Promise.all([
     new HDRLoader().loadAsync(at('textures/sky.hdr')),
     models.loadAsync(at('models/street-kit.glb')),
     models.loadAsync(at('models/trees.glb')),
     models.loadAsync(at('models/shop.glb')),
     models.loadAsync(at('models/helicopter.glb')),
     models.loadAsync(at('models/rooms.glb')),
+    models.loadAsync(at('models/newyork.glb')),
     surface('asphalt', { color: 0xb4bccb }), surface('pavement', { color: new Color(1.12, 1.27, 1.5) }), surface('stone'), surface('bark'),
     picture('leaves.webp', true), picture('facade-shops.webp', true),
     ...BRICKS.flatMap((b) => [surface(`brick-${b}`), picture(`facade-${b}.webp`, true)]),
@@ -110,15 +130,15 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
   for (const t of [bark.normalMap!, bark.roughnessMap!]) t.repeat.set(1, 0.5);
 
   const library = new Map<string, Part[]>();
-  for (const { scene } of [kit, trees, shop, copter, rooms]) {
+  for (const { scene } of [kit, trees, shop, copter, rooms, newYork]) {
     for (const node of scene.children) {
       const parts: Part[] = [];
       node.traverse((o) => {
         const mesh = o as Mesh<BufferGeometry, MeshStandardMaterial>;
         if (!mesh.isMesh) return;
         const { name } = mesh.material;
-        const glass = /glass$/.test(name) && name !== 'sh_glass' ? (node.name.startsWith('shop') ? 'shop' : node.name.startsWith('wall') ? 'gap' : 'window') : name;
-        if (/^(sh|gn|hl)_/.test(name)) {
+        const glass = /glass$/.test(name) && !/^(sh|ny)_/.test(name) ? (node.name.startsWith('shop') ? 'shop' : node.name.startsWith('wall') ? 'gap' : 'window') : name;
+        if (/^(sh|gn|hl|ny)_/.test(name)) {
           mesh.material.envMap = light;
           mesh.material.envMapIntensity = 0.8;
           if (name === 'sh_glass') Object.assign(mesh.material, { transparent: true, opacity: 0.16, depthWrite: false });
@@ -140,6 +160,12 @@ export async function loadLook(renderer: WebGLRenderer, heading: number): Promis
     const map = walls[i * 2 + 1] as Texture;
     own[`facade_${brick}`] = mapToWorld(new MeshStandardMaterial({ map, roughness: 0.8 }), TILE, FLOOR, SHOP);
   });
+  // Towers far away: rows of windows between stone piers, or sheets of glass.
+  own['tower_stone'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#b3a58f', '#39424b', 0.5), roughness: 0.85, envMap: light, envMapIntensity: 0.7 }), 14, 14.4);
+  own['tower_blue'] = mapToWorld(new MeshStandardMaterial({ map: towerWall('#4b5b69', '#8fa9bd', 0.84), roughness: 0.25, metalness: 0.4, envMap: light, envMapIntensity: 1 }), 14, 14.4);
+  for (const [name, like] of [['ny_tower_lime', 'tower_stone'], ['ny_tower_glass', 'tower_blue']] as const) {
+    for (const parts of library.values()) for (const p of parts) if (p.material.name === name) p.material = own[like]!;
+  }
   own['facade_shops'] = mapToWorld(new MeshStandardMaterial({ map: shops, roughness: 0.5 }), TILE, 4.4, 0.16);
   own['asphalt'] = mapToWorld(asphalt, 3, 3, 0, 0.9);
   own['pavement'] = mapToWorld(pavement, 1.8, 1.8, 0, 0.6);

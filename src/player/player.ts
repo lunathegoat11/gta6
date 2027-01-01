@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { LIMITS } from '../world/places';
 import { MOST, woundAt, type Wound } from './wounds';
 import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { GRAVITY, TICK, groups } from '../core/physics';
@@ -12,7 +13,6 @@ export const RUN_SPEED = 5.8;
 const JUMP_SPEED = 6.4; // about 1.1 m high: enough to hop onto a car hood
 const COYOTE = 0.1; // seconds you can still jump after leaving an edge
 const BUFFER = 0.12; // seconds a jump pressed too early is remembered
-const EDGE = 210;
 const OBSTACLES = groups(PLAYER, SOLID | THIN | VEHICLE | TRAFFIC);
 const STEP_DOWN = 0.3; // drops up to this high are walked down, not fallen
 const FOOT_INSET = 0.03; // keeps the ground check from brushing walls
@@ -395,9 +395,9 @@ export class Player {
     // Kept apart from velocity: feeding collisions back in stops the player at every curb.
     this.actual.set(moved.x / TICK, moved.z / TICK);
 
-    this.feet.x = MathUtils.clamp(this.feet.x + moved.x, -EDGE, EDGE);
+    this.feet.x = MathUtils.clamp(this.feet.x + moved.x, LIMITS.west + 2, LIMITS.east - 2);
     this.feet.y += moved.y;
-    this.feet.z = MathUtils.clamp(this.feet.z + moved.z, -EDGE, EDGE);
+    this.feet.z = MathUtils.clamp(this.feet.z + moved.z, LIMITS.north + 2, LIMITS.south - 2);
     this.grounded = v.y <= 0 && this.settle(this.grounded ? STEP_DOWN : 0.03);
     if (this.feet.y < -5) {
       this.feet.copy(this.spawn);

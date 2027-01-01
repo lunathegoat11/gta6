@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { overWater } from './world/places';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { MEET, VINCENT } from './mission/story';
@@ -90,6 +91,10 @@ export class Simulation {
   readonly shops: Shop[];
   /** Money taken at gunpoint this tick. */
   loot = 0;
+  /** Where something fell into the river this tick, and how big a splash it makes. */
+  readonly splashes: { at: Vector3; size: number }[] = [];
+  /** The player went into the river and hasn't come back yet. */
+  drowned = false;
   private robbing: { who: Person; for: number } | null = null;
   /** Seconds for which nobody knows the player's face: they just changed clothes. */
   unknown = 0;
@@ -273,6 +278,7 @@ export class Simulation {
     this.blasts.length = 0;
     this.spills.length = this.gore.length = 0;
     this.loot = 0;
+    this.splashes.length = 0;
     this.unknown = Math.max(0, this.unknown - TICK);
     this.reputation.tick();
     this.struckBy = null;
@@ -316,8 +322,36 @@ export class Simulation {
     props.read();
     traffic.read();
     if (this.driving && car.whiplash > 0) this.jolt(car.whiplash);
+    this.swim();
     const worst = Math.max(0, ...car.impacts.map((i) => i.strength), ...traffic.crashes.map((c) => c.strength));
     if (worst > 5) this.alarm('crash', (traffic.crashes[0]?.point ?? car.position).clone());
+  }
+
+  /** The East River takes whoever and whatever falls into it. */
+  private swim(): void {
+    const { player, car, place } = this;
+    const under = (at: Vector3, above: number) => at.y < above && overWater(at.x, at.z);
+    if (player.health > 0 && player.posture !== 'out') this.drowned = false;
+    if (under(car.position, 1.1)) {
+      this.splashes.push({ at: car.position.clone().setY(0), size: 2.4 });
+      if (this.driving) {
+        this.driving = false;
+        player.placeAt(car.position.clone().setY(0.1));
+      }
+      car.ride.occupant = null;
+      car.driver = null;
+      car.placeAt(place.car.x, 1, place.car.z, place.car.heading);
+    }
+    if (!this.driving && !this.drowned && under(player.feet, 0.4)) {
+      this.splashes.push({ at: player.feet.clone().setY(0), size: 1 });
+      this.drowned = true;
+      player.armor = 0;
+      player.knockDown(new Vector3(), 2);
+    }
+    for (const c of this.traffic.cars) if (c.state !== 'off' && under(c.position, 0.6)) {
+      this.splashes.push({ at: c.position.clone().setY(0), size: 2.4 });
+      this.traffic.sink(c);
+    }
   }
 
   /** A crash hurts whoever drives. If it kills them, they go through the windshield. */

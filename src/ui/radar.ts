@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import type { Police } from '../police/police';
 import { AVENUE, BLOCK_X, BLOCK_Z, STREET } from '../world/grid';
+import { BRIDGE, BROOKLYN, HIGHWAY, PIER, RIVER } from '../world/places';
 
 const SIZE = 188;
 const REACH = 95; // metres from the middle to the edge
@@ -41,14 +42,25 @@ export class Radar {
 
     // Blocks lie on the roads, as in the city itself.
     ctx.fillStyle = '#59616c';
-    ctx.fillRect(-400, -400, 800, 800);
-    for (let i = -2; i <= 2; i++) for (let j = -4; j <= 4; j++) {
+    ctx.fillRect(-400, -400, 1200, 800);
+    for (let i = -2; i <= 1; i++) for (let j = -4; j <= 4; j++) {
       const [x, z] = [i * (BLOCK_X + AVENUE), j * (BLOCK_Z + STREET)];
       ctx.fillStyle = '#343b45';
       ctx.fillRect(x - BLOCK_X / 2, z - BLOCK_Z / 2, BLOCK_X, BLOCK_Z);
       ctx.fillStyle = '#20252c';
       for (const s of [-1, 1]) ctx.fillRect(x - BLOCK_X / 2 + 4.5, z + s * 13.5 - 10, BLOCK_X - 9, 20);
     }
+    ctx.fillStyle = '#8a7442';
+    ctx.fillRect(HIGHWAY.west, -400, HIGHWAY.east - HIGHWAY.west, 800);
+    ctx.fillStyle = '#1d4258';
+    ctx.fillRect(RIVER.west, -400, RIVER.east - RIVER.west, 800);
+    ctx.fillStyle = '#59616c';
+    ctx.fillRect(RIVER.west - 2, PIER.z - PIER.half, PIER.end - RIVER.west + 2, PIER.half * 2);
+    ctx.fillStyle = '#343b45';
+    for (const z of [-170, -102, -34, 42, 110]) ctx.fillRect(442, z, BROOKLYN.loop - 452, 58);
+    ctx.fillRect(BROOKLYN.end - 8, -400, 300, 800);
+    ctx.fillStyle = '#7d8794';
+    ctx.fillRect(BRIDGE.up, BRIDGE.z - 6, BRIDGE.land - BRIDGE.up, 12);
     const { wanted } = police;
     if (wanted.searching) {
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 5);

@@ -311,6 +311,15 @@ export class Sound {
     this.burst(0, 0.06, 2400, 500, 0.5 * loud, side);
   }
 
+  /** A slap on the water, the gulp as it closes, and drops raining back. */
+  splash(at: Vector3, camera: Camera, size: number): void {
+    const { loud, side } = this.place(at, camera, 30);
+    const level = loud * Math.min(1, 0.5 + size * 0.25);
+    this.burst(0, 0.5, 5200, 500, 0.8 * level, side);
+    this.thump(0.03, 120, 38, 0.35, 0.8 * level);
+    this.burst(0.25, 1.3, 2600, 900, 0.35 * level, side, 'bandpass');
+  }
+
   explosion(at: Vector3, camera: Camera): void {
     this.play(this.rnd.pick(this.blasts), at, camera, 85, 2.1, this.rnd.range(0.9, 1.04));
   }

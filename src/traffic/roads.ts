@@ -1,4 +1,6 @@
+import { CatmullRomCurve3, Vector3 } from 'three';
 import { AVENUE_X, STREET_Z } from '../world/grid';
+import { BRIDGE, BROOKLYN, HIGHWAY, HIGHWAY_LANES, bridgeHalf } from '../world/places';
 import type { Signal } from './signals';
 
 /** A place on a road and the direction of travel there. */
@@ -88,7 +90,7 @@ const OUTER_LANES = [3.1, 0, -3.1];
  * and streets that join them into a circuit running counterclockwise around the block. Every turn is
  * a left from the left lane, so nobody has to cut across oncoming traffic.
  */
-export function layOutRoads(signals: Signal[]): { lanes: Track[]; tracks: Track[] } {
+export function layOutRoads(signals: Signal[]): { lanes: Track[]; tracks: Track[]; highway: Track[]; loops: Track[] } {
   const lanes: Track[] = [];
   const tracks: Track[] = [];
   const signalAt = (x: number, z: number) => signals.find((s) => s.x === x && s.z === z) ?? null;
@@ -158,7 +160,58 @@ export function layOutRoads(signals: Signal[]): { lanes: Track[]; tracks: Track[
     here.outer.forEach((lane, i) => join(lane, there.avenue[0]![i]!));
     join(here.near[0]!, there.avenue[1]![0]!);
     join(here.near[1]!, there.avenue[1]![1]!);
-    join(here.near[1]!, there.avenue[1]![2]!);
+    if (here === east) join(here.near[1]!, there.avenue[1]![2]!);
   }
-  return { lanes, tracks };
+
+  // The street south of the block carries on over the bridge. Traffic keeps right there, one lane each way.
+  const { z } = BRIDGE;
+  const [near, far] = [AVENUE_X + STOP_ON_STREET, BROOKLYN.loop - 15];
+  /** Lanes move apart to pass through the two arches of each tower. */
+  const aside = (x: number) => 2.5 + (1.45 * (bridgeHalf(x) - BRIDGE.narrow)) / (BRIDGE.wide - BRIDGE.narrow);
+  const out = new Track('lane', AVENUE_SPEED, (t) => { const x = near + (far - near) * t; return [x, z + aside(x)]; });
+  const home = new Track('lane', AVENUE_SPEED, (t) => { const x = far + (near - far) * t; return [x, z - aside(x)]; });
+  home.signal = signalAt(AVENUE_X, z);
+  lanes.push(out, home);
+  tracks.push(out, home);
+  join(west.near[1]!, out);
+  join(east.avenue[0]![2]!, out);
+  join(home, east.avenue[1]![2]!);
+  // Around the island at the far end.
+  const middle = BROOKLYN.loop - 1;
+  const around = new CatmullRomCurve3([
+    [far, 2.5], [far + 4, 3.2], [far + 8.5, 5.8], [middle, 6.8], [middle + 4.8, 4.8], [middle + 6.8, 0],
+    [middle + 4.8, -4.8], [middle, -6.8], [far + 8.5, -5.8], [far + 4, -3.2], [far, -2.5],
+  ].map(([x, off]) => new Vector3(x, 0, z + off!)));
+  const island = new Track('turn', TURN_SPEED + 1, (t) => { const p = around.getPoint(t); return [p.x, p.z]; });
+  out.exits.push(island);
+  island.exits.push(home);
+  tracks.push(island);
+  return { lanes, tracks, ...layOutHighway() };
+}
+
+const HIGHWAY_SPEED = 21; // 47 mph, which is what everybody does where 40 is allowed
+const TUNNEL = 236; // where the lanes turn back, out of sight
+
+/** Three lanes each way, joined out of sight in the tunnels so that the traffic never ends. */
+function layOutHighway(): { highway: Track[]; loops: Track[] } {
+  const carriageway = (xs: readonly number[], way: number): Track[] => {
+    const made = xs.map((x, i) => new Track('lane', HIGHWAY_SPEED - i * 1.6, (t) => [x, way * TUNNEL * (2 * t - 1)]));
+    made.forEach((t, i) => {
+      t.avenue = true;
+      t.left = made[i - 1] ?? null;
+      t.right = made[i + 1] ?? null;
+    });
+    return made;
+  };
+  const south = carriageway(HIGHWAY_LANES.south, 1);
+  const north = carriageway(HIGHWAY_LANES.north, -1);
+  const loops: Track[] = [];
+  for (const [from, to, end] of [[south, north, 1], [north, south, -1]] as const) from.forEach((lane, i) => {
+    const r = Math.abs(HIGHWAY_LANES.south[i]! - HIGHWAY.x);
+    const turn = new Track('turn', 6 + i * 1.5, (t) => [HIGHWAY.x - end * r * Math.cos(t * Math.PI), end * (TUNNEL + r * Math.sin(t * Math.PI))]);
+    turn.exits.push(to[i]!);
+    lane.exits.push(turn);
+    loops.push(turn);
+  });
+  return { highway: [...south, ...north], loops };
 }

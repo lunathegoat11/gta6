@@ -7,6 +7,10 @@ import { TAXI } from '../vehicle/ride';
 import { STOP_ON_AVENUE, STOP_ON_STREET } from '../traffic/roads';
 import { AVENUE, AVENUE_X, BLOCK_X, BLOCK_Z, HALF_X, HALF_Z, STREET, STREET_Z } from './grid';
 import type { SignalLamp, PropKind, PropPlan } from './props';
+import { CitySigns, screens } from './citySigns';
+import { buildNewYork, type Screen } from './newYork';
+import { RIVER } from './places';
+import { createSteam, createWater } from './water';
 import { Random } from './random';
 import { ShapeBatch } from './shapeBatch';
 import { ANYONE, GUN_SHOP, SignBatch, neon } from './signs';
@@ -63,7 +67,7 @@ export interface ShopPlan {
 
 const cube = () => new BoxGeometry();
 
-class BlockBuilder {
+export class BlockBuilder {
   boxes = new ShapeBatch({ shape: cube, material: 'plain' });
   paint = new ShapeBatch({ shape: cube, material: 'marking' }, false);
   slabs = new ShapeBatch({ shape: cube, material: 'pavement' }, false);
@@ -85,6 +89,13 @@ class BlockBuilder {
   /** Looks have dice of their own, so changing them never moves anything one can bump into. */
   private deco = new Random(77);
   signs = new SignBatch();
+  /** Street names, road signs and the big screens. */
+  city = new CitySigns();
+  screens: Screen[] = [];
+  /** Where steam comes out of the ground. */
+  steam: { x: number; y: number; z: number }[] = [];
+  /** Anything thin and straight, lying along x until turned. */
+  cables = new ShapeBatch({ shape: () => new CylinderGeometry(0.5, 0.5, 1, 6).rotateZ(Math.PI / 2), material: 'plain' });
   solids: Solid[] = [];
   props: PropPlan[] = [];
   parked: ParkedPlan[] = [];
@@ -98,7 +109,7 @@ class BlockBuilder {
 
   /** Every batch of things that never move. */
   get still(): ShapeBatch[] {
-    return [this.boxes, this.paint, this.slabs, this.staves, this.cones, this.blobs, this.lights, ...this.models.values()];
+    return [this.boxes, this.paint, this.slabs, this.staves, this.cones, this.blobs, this.lights, this.cables, ...this.models.values()];
   }
 
   /** Everything that build() adds to the loose batches and to the solids becomes one movable thing. */
@@ -114,17 +125,17 @@ class BlockBuilder {
   }
 
   /** Adds an invisible collision box standing on y = base. */
-  private block(x: number, base: number, z: number, w: number, h: number, d: number, layer = SOLID): void {
+  block(x: number, base: number, z: number, w: number, h: number, d: number, layer = SOLID): void {
     this.solids.push({ shape: 'box', x, y: base + h / 2, z, w, h, d, layer });
   }
 
   /** Collision for a post. Posts stop the player but not the camera, which would jump at each one. */
-  private post(x: number, base: number, z: number, diameter: number, h: number): void {
+  post(x: number, base: number, z: number, diameter: number, h: number): void {
     this.solids.push({ shape: 'cylinder', x, y: base + h / 2, z, w: diameter, h, d: diameter, layer: THIN });
   }
 
   ground(): void {
-    for (let i = -3; i <= 3; i++) {
+    for (let i = -3; i <= 1; i++) { // further east is the river
       for (let j = -6; j <= 6; j++) {
         const [x, z] = [i * (BLOCK_X + AVENUE), j * (BLOCK_Z + STREET)];
         this.block(x, 0, z, BLOCK_X, CURB, BLOCK_Z);
@@ -179,7 +190,7 @@ class BlockBuilder {
     }
   }
 
-  private tree(x: number, z: number): void {
+  tree(x: number, z: number): void {
     const { deco } = this;
     this.paint.stand(x, CURB, z, 1.4, 0.03, 1.4, 0x3a2e24);
     const size = deco.range(0.85, 1.12);
@@ -230,14 +241,14 @@ class BlockBuilder {
     }
   }
 
-  private kit(model: string): ShapeBatch {
+  kit(model: string): ShapeBatch {
     let batch = this.models.get(model);
     if (!batch) this.models.set(model, (batch = new ShapeBatch({ model }, !FLAT.test(model))));
     return batch;
   }
 
   /** A shape in one of the facade pictures or plain materials, for whatever is too far off to model. */
-  private box(material: string): ShapeBatch {
+  box(material: string): ShapeBatch {
     let batch = this.models.get(`box ${material}`);
     if (!batch) this.models.set(`box ${material}`, (batch = new ShapeBatch({ shape: () => new BoxGeometry(), material })));
     return batch;
@@ -667,12 +678,15 @@ class BlockBuilder {
  * The road surface. It is tiled and drawn slightly further back than it really is,
  * because one huge flat box hides lane paint that sits 2 cm above it.
  */
-function createRoad(look: Look): Mesh {
+function createRoad(look: Look): Mesh[] {
   const material = look.material('asphalt');
   Object.assign(material, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
-  const road = new Mesh(new PlaneGeometry(1000, 1000, 25, 25).rotateX(-Math.PI / 2), material);
-  road.receiveShadow = true;
-  return road;
+  // One piece on each side of the river.
+  return [[-900, RIVER.west], [RIVER.east, 1000]].map(([from, to]) => {
+    const road = new Mesh(new PlaneGeometry(to! - from!, 1600, 25, 40).rotateX(-Math.PI / 2).translate((from! + to!) / 2, 0, 0), material);
+    road.receiveShadow = true;
+    return road;
+  });
 }
 
 /** Places everything without touching the page, so collision can be tested outside a browser. */
@@ -685,13 +699,14 @@ export function layOutBlock(seed: number): BlockBuilder {
   b.parkedCars();
   b.trashCans();
   b.neighbors();
+  buildNewYork(b);
   return b;
 }
 
 export function createBlock(seed: number, look: Look) {
   const b = layOutBlock(seed);
   const group = new Group();
-  group.add(createRoad(look), ...b.still.flatMap((s) => s.build(look)), b.signs.build());
+  group.add(...createRoad(look), ...b.still.flatMap((s) => s.build(look)), b.signs.build(), b.city.build(), screens(b.screens, look.time), createWater(look), createSteam(b.steam, look.time));
   for (const { neon: n } of b.shops) {
     const sign = neon(n.word, n.color, n.width);
     sign.position.set(n.x, n.y, n.z);

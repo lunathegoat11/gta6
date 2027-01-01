@@ -184,7 +184,7 @@ export class FlyCamera {
     if (this.wish.lengthSq() > 0) this.wish.normalize().multiplyScalar(this.speed * (input.fast ? 3 : 1));
     this.velocity.lerp(this.wish, 1 - Math.exp(-10 * dt));
     const p = this.camera.position.addScaledVector(this.velocity, dt);
-    p.set(MathUtils.clamp(p.x, -220, 220), MathUtils.clamp(p.y, 0.6, 160), MathUtils.clamp(p.z, -220, 220));
+    p.set(MathUtils.clamp(p.x, -240, 640), MathUtils.clamp(p.y, 0.6, 160), MathUtils.clamp(p.z, -320, 320));
   }
 }
 

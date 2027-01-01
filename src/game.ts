@@ -79,7 +79,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   scene.environmentRotation.copy(look.turn);
   scene.environmentIntensity = 1.9;
   scene.backgroundIntensity = 1.5;
-  scene.fog = new Fog(new Color(0xc3cfdc), 90, 620);
+  scene.fog = new Fog(new Color(0xc3cfdc), 130, 1500);
 
   const sun = new Sunlight(scene, look.sun);
   const block = createBlock(SEED, look);
@@ -137,7 +137,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   let pain = 0;
   let wasWell = 1;
 
-  const camera = new PerspectiveCamera(62, 1, 0.15, 500);
+  const camera = new PerspectiveCamera(62, 1, 0.15, 1700);
   root.replaceChildren(renderer.domElement);
   const input = new Input(renderer.domElement);
   const follow = new FollowCamera(camera, world, FACING_WEST);
@@ -516,6 +516,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
         effects.punch(at, on.feet.y);
         if (at.distanceTo(player.feet) < 4) feel.hit(on === player ? 5 : 2.5);
       }
+      for (const { at, size } of sim.splashes) {
+        effects.splash(at, size);
+        sound.splash(at, camera, size);
+        if (at.distanceTo(camera.position) < 25) feel.hit(4 * size);
+      }
       for (const { at, ride } of sim.blasts) {
         effects.explode(at, ride.color, groundBelow(at, 0.5));
         sound.explosion(at, camera);
@@ -608,7 +613,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       sinceShadows = 0;
     }
     if (!sim.driving) drawPerson(figure, player, blend, dt);
-    figure.shadow.visible = !sim.driving;
+    figure.shadow.visible = !sim.driving && !sim.drowned;
     for (const { who, looks, lookOf } of others) {
       for (const f of looks.values()) f.visible = false;
       if (!who.active) continue;
@@ -677,7 +682,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     } else {
       talkCamera.end();
       // Pressed against a wall the camera ends up inside the head, so hide the body.
-      figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt, trigger.aim) > 0.7;
+      figure.root.visible = follow.follow(drawn.lerpVectors(player.previous, player.feet, blend), dt, trigger.aim) > 0.7 && !sim.drowned;
       fov -= 16 * follow.close;
     }
     if (drink.level > 0) {

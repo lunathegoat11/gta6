@@ -3,7 +3,7 @@ import type { Script, Story } from './dialogue';
 
 /** Where things happen, in metres. */
 export const MEET = { x: -40, z: 24 };
-export const DROP = { x: 52, z: -23 };
+export const DROP = { x: 302, z: 100 };
 export const GARAGE = { x: -48, z: -33 };
 export const VINCENT = { x: -30.9, z: 19.1 };
 export const MEET_REACH = 3.2;
@@ -39,7 +39,7 @@ export const JOBS: Job[] = [
   {
     name: 'The Package', intro: 'package',
     steps: [
-      { kind: 'drive', to: DROP, seconds: 90, text: 'Get a car and take the package to the pier' },
+      { kind: 'drive', to: DROP, seconds: 120, text: 'Get a car and take the package to the pier' },
       { kind: 'hear', node: 'pier' },
     ],
     pay: ({ memory }) => 1500 + memory.haggled * 400,
@@ -84,7 +84,7 @@ export const JOBS: Job[] = [
 /** For when the story is told: there is always something to deliver. */
 export const ERRAND: Job = {
   name: 'Delivery', intro: 'errand',
-  steps: [{ kind: 'drive', to: DROP, seconds: 75, text: 'Take the package to the pier' }],
+  steps: [{ kind: 'drive', to: DROP, seconds: 110, text: 'Take the package to the pier' }],
   pay: ({ memory }) => (memory.ending === 1 ? 2500 : 1500),
 };
 

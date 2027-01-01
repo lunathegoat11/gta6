@@ -3,6 +3,7 @@ import { MathUtils, Quaternion, Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
 import { TRAFFIC } from '../world/solids';
 import { Ride, SIZES, WHEEL } from '../vehicle/ride';
+import { BRIDGE, bridgeHeight, roadHeight } from '../world/places';
 import type { Random } from '../world/random';
 import type { Spot, Track } from './roads';
 
@@ -12,6 +13,8 @@ export const AXLE = 1.35; // from the middle of the car to either axle, for stee
 /** Something a driver might have to stop for, as a circle seen from above. */
 export interface Obstacle {
   x: number; z: number; r: number;
+  /** Height of the ground it is on: what is under the bridge is in nobody's way up there. */
+  y: number;
   vx: number; vz: number;
   /** Where it is now, when the circle marks where it is about to be. */
   fromX: number; fromZ: number;
@@ -37,6 +40,7 @@ const NORMAL = 0.22;
 const SHARP = 0.75;
 const SQUEEZE = 2.5; // at walking pace, wheels turned all the way
 
+const LEVEL = 3.5; // things further up or down than this are on another road
 const SAMPLES = 40;
 const STRIDE = 1.5;
 const path = { x: new Float32Array(SAMPLES), z: new Float32Array(SAMPLES), dx: new Float32Array(SAMPLES), dz: new Float32Array(SAMPLES) };
@@ -63,6 +67,8 @@ export class TrafficCar {
   state: State = 'driving';
   /** Where it belongs along the curb, if it is a parked car and not part of the traffic. */
   home: { x: number; z: number; heading: number } | null = null;
+  /** One of those that stay on the highway. */
+  highway = false;
   /** Belongs to the police, who look after it themselves. */
   patrol = false;
   /** It blew up this tick. */
@@ -195,7 +201,7 @@ export class TrafficCar {
     this.enter();
     track.at(s, spot);
     this.rotation.setFromAxisAngle(UP, Math.atan2(spot.dx, spot.dz));
-    this.body.setTranslation({ x: spot.x, y: 0.01, z: spot.z }, true);
+    this.body.setTranslation({ x: spot.x, y: roadHeight(spot.x, spot.z, Math.abs(spot.dz) > 0.7) + 0.01, z: spot.z }, true);
     this.body.setRotation(this.rotation, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.speed = speed;
@@ -319,7 +325,7 @@ export class TrafficCar {
     this.blockerGap = Infinity;
     for (let k = 0; k < count; k++) {
       const o = obstacles[k]!;
-      if (o.owner === this || (o.owner !== null && o.owner === yielding)) continue;
+      if (o.owner === this || (o.owner !== null && o.owner === yielding) || Math.abs(o.y - this.position.y) > LEVEL) continue;
       const ox = o.x - this.position.x;
       const oz = o.z - this.position.z;
       if (ox * ox + oz * oz > (reach + 4) ** 2) continue;
@@ -432,7 +438,7 @@ export class TrafficCar {
       for (let k = 0; k < count; k++) {
         const o = obstacles[k]!;
         const wide = o.r + this.halfWidth + 0.15;
-        if (o.owner !== this && (o.x - x) ** 2 + (o.z - z) ** 2 < wide * wide) return false;
+        if (o.owner !== this && Math.abs(o.y - this.position.y) < LEVEL && (o.x - x) ** 2 + (o.z - z) ** 2 < wide * wide) return false;
       }
     }
     return true;
@@ -442,7 +448,7 @@ export class TrafficCar {
     let room = Infinity;
     for (let k = 0; k < count; k++) {
       const o = obstacles[k]!;
-      if (o.owner === this) continue;
+      if (o.owner === this || Math.abs(o.y - this.position.y) > LEVEL) continue;
       const x = o.x - this.position.x;
       const z = o.z - this.position.z;
       const back = -(x * this.forward.x + z * this.forward.z);
@@ -461,7 +467,7 @@ export class TrafficCar {
     const ahead = Math.max(free, 5 + this.speed * 0.8);
     for (let k = 0; k < count; k++) {
       const o = obstacles[k]!;
-      if (o.owner === this) continue;
+      if (o.owner === this || Math.abs(o.y - this.position.y) > LEVEL) continue;
       const ox = o.x - x;
       const oz = o.z - z;
       if (Math.abs(ox * dz - oz * dx) > o.r + this.halfWidth + 0.2) continue;
@@ -520,7 +526,9 @@ export class TrafficCar {
     this.sent.copy(this.forward).setY(0).normalize().multiplyScalar(this.speed);
     this.sent.x += this.forward.z * spin * AXLE;
     this.sent.z -= this.forward.x * spin * AXLE;
-    this.sent.y = Math.min(0.5, this.velocity.y);
+    // On the ramps of the bridge the wheels climb as fast as the car drives.
+    const climb = onBridge(this.position) ? (bridgeHeight(this.position.x + 1) - bridgeHeight(this.position.x - 1)) / 2 * this.sent.x : 0;
+    this.sent.y = climb ? climb - 0.3 : Math.min(0.5, this.velocity.y);
     this.body.setLinvel(this.sent, true);
     const tilt = this.body.angvel();
     this.body.setAngvel({ x: tilt.x, y: spin, z: tilt.z }, true);
@@ -553,7 +561,7 @@ export class TrafficCar {
     this.body.setEnabled(true);
     this.refit(ride);
     const turn = new Quaternion().setFromAxisAngle(UP, heading);
-    this.park(new Vector3(x, 0.01, z), turn, new Vector3(Math.sin(heading) * speed, 0, Math.cos(heading) * speed));
+    this.park(new Vector3(x, roadHeight(x, z, Math.abs(Math.cos(heading)) > 0.7) + 0.06, z), turn, new Vector3(Math.sin(heading) * speed, 0, Math.cos(heading) * speed));
     this.steerFor(x + Math.sin(heading) * 20, z + Math.cos(heading) * 20, speed);
     this.speed = speed;
   }
@@ -680,6 +688,8 @@ export class TrafficCar {
 }
 
 const UP = new Vector3(0, 1, 0);
+
+const onBridge = (p: { x: number; y: number; z: number }): boolean => Math.abs(p.z - BRIDGE.z) < BRIDGE.wide && p.y > bridgeHeight(p.x) - 1.5;
 
 function toward(from: number, to: number, step: number): number {
   return Math.abs(to - from) <= step ? to : from + Math.sign(to - from) * step;

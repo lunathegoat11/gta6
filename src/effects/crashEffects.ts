@@ -5,6 +5,7 @@ import { scorch } from '../vehicle/shapes';
 import type { Shot } from '../weapons/bullet';
 import type { Knock } from '../world/props';
 import { Random } from '../world/random';
+import { WATERLINE } from '../world/water';
 import { Debris } from './debris';
 import { Particles } from './particles';
 
@@ -239,6 +240,22 @@ export class CrashEffects {
         velocity: this.v, ground, life: rnd.range(0.35, 0.8), drag: 0.8, lift: 2.6, size: 0.4 + rage * 0.6, grow: 0.12, color: WHITE, alpha: 0.9,
       });
       if (rnd.chance(0.12)) this.spark(this.at, UP, velocity, 2, ground);
+    }
+  }
+
+  /** Something falls into the river: a crown of water, then a column where it closes again. */
+  splash(at: Vector3, size: number): void {
+    const { rnd } = this;
+    const top = at.clone().setY(WATERLINE + 0.1);
+    for (let i = 0; i < 34 * size; i++) {
+      const column = i % 4 === 0;
+      const angle = rnd.range(0, Math.PI * 2);
+      const out = column ? rnd.range(0, 0.8) : rnd.range(2, 4.5) * Math.sqrt(size);
+      this.v.set(Math.cos(angle) * out, (column ? rnd.range(6, 11) : rnd.range(3, 6)) * Math.sqrt(size), Math.sin(angle) * out);
+      this.puffs.emit(top, {
+        velocity: this.v, ground: WATERLINE, life: rnd.range(0.7, 1.5), drag: 0.9, lift: -9, size: rnd.range(0.2, 0.5) * size,
+        grow: rnd.range(0.8, 2) * size, color: WHITE, alpha: 0.5,
+      });
     }
   }
 

@@ -1,11 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Quaternion } from 'three';
-import { SOLID, THIN, type Solid } from '../world/solids';
+import { LIMITS } from '../world/places';
+import { SOLID, THIN, TRAFFIC, type Solid } from '../world/solids';
 
 export const TICK = 1 / 60;
 export const GRAVITY = 18; // stronger than real gravity, so jumps feel snappy
 
-const EDGE = 212;
 
 /** Rapier packs "what I am" and "what I touch" into one 32-bit number. */
 export const groups = (member: number, touches: number): number => ((member << 16) | touches) >>> 0;
@@ -30,9 +30,12 @@ export async function createWorld(solids: Solid[]): Promise<RAPIER.World> {
     new RAPIER.ColliderDesc(new RAPIER.HalfSpace({ x: 0, y: 1, z: 0 })).setCollisionGroups(groups(SOLID, 0xffff)),
   );
   // Invisible walls where the built part of the map ends.
-  for (const [x, z] of [[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]] as const) {
-    const wall = RAPIER.ColliderDesc.cuboid(x ? 1 : EDGE, 20, z ? 1 : EDGE);
-    world.createCollider(wall.setTranslation(x, 20, z).setCollisionGroups(groups(THIN, 0xffff)));
+  const { west, east, north, south } = LIMITS;
+  const [x, z, w, d] = [(west + east) / 2, (north + south) / 2, east - west, south - north];
+  for (const [wx, wz, ww, wd] of [[west, z, 2, d], [east, z, 2, d], [x, north, w, 2], [x, south, w, 2]] as const) {
+    // Highway traffic comes and goes through the tunnels.
+    const wall = RAPIER.ColliderDesc.cuboid(ww / 2, 30, wd / 2);
+    world.createCollider(wall.setTranslation(wx, 30, wz).setCollisionGroups(groups(THIN, 0xffff & ~TRAFFIC)));
   }
   for (const s of solids) world.createCollider(colliderFor(s));
   world.step(); // builds the lookup structure that casts rely on

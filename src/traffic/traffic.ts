@@ -15,6 +15,7 @@ const LOOK_EVERY = 6; // ticks between one driver's looks at the road
 const FLEET: CarKind[] = ['sedan', 'cab', 'suv', 'van', 'sedan', 'cab', 'coupe', 'sedan', 'suv', 'cab', 'sport', 'sedan'];
 const PAINT = [0x1c3554, 0x6e1512, 0xb4b8bc, 0x101214, 0x2c3a33, 0xd8d8d4, 0x4c5158];
 const LEFT_FOR = 60; // seconds before a car the player abandoned may disappear
+const ON_HIGHWAY = 14;
 const spot: Spot = { x: 0, z: 0, dx: 0, dz: 0 };
 
 /** A car along the curb as the city builder describes it. */
@@ -45,6 +46,7 @@ export class Traffic {
   readonly walkers: Walker[] = [];
   readonly lanes: Track[];
   private tracks: Track[];
+  private highway: Track[];
   private rnd = new Random(505);
   private obstacles: Obstacle[] = [];
   private count = 0;
@@ -53,7 +55,10 @@ export class Traffic {
   private facing = new Vector3();
 
   constructor(world: RAPIER.World, private player: Player, private playerCar: Car, private props: Props, size = 24, parked: readonly ParkedPlan[] = [], patrols = 0) {
-    ({ lanes: this.lanes, tracks: this.tracks } = layOutRoads(this.signals));
+    const roads = layOutRoads(this.signals);
+    this.lanes = roads.lanes;
+    this.highway = roads.highway;
+    this.tracks = [...roads.tracks, ...roads.highway, ...roads.loops];
     const calm = new Random(99);
     parked.forEach(({ x, z, heading, kind, color }, i) => {
       const car = new TrafficCar(world, new Ride(kind, color, null, i), calm);
@@ -61,12 +66,13 @@ export class Traffic {
       car.goHome();
       this.cars.push(car);
     });
-    for (let i = 0; i < size; i++) {
+    for (let i = 0; i < size + (size >= 24 ? ON_HIGHWAY : 0); i++) {
       const kind = FLEET[i % FLEET.length]!;
       const color = kind === 'cab' ? TAXI : kind === 'van' ? 0xd9d8d2 : PAINT[(i * 5) % PAINT.length]!;
       const car = new TrafficCar(world, new Ride(kind, color, 'stranger', i), this.rnd);
-      this.listObstacles(true);
-      const place = this.freeSpot(() => true);
+      this.listObstacles(false);
+      car.highway = i >= size;
+      const place = this.freeSpot(() => true, car.highway);
       if (!place) {
         world.removeRigidBody(car.body);
         break;
@@ -118,10 +124,10 @@ export class Traffic {
   }
 
   private add(
-    x: number, z: number, r: number, v: { x: number; z: number } | null, owner: object | null, dead: boolean, soon = 0,
+    x: number, z: number, r: number, v: { x: number; z: number } | null, owner: object | null, dead: boolean, soon = 0, y = 0,
   ): void {
     const o = (this.obstacles[this.count] ??= {
-      x: 0, z: 0, r: 0, vx: 0, vz: 0, fromX: 0, fromZ: 0, owner: null, dead: false,
+      x: 0, y: 0, z: 0, r: 0, vx: 0, vz: 0, fromX: 0, fromZ: 0, owner: null, dead: false,
     });
     this.count++;
     o.vx = v?.x ?? 0;
@@ -131,6 +137,7 @@ export class Traffic {
     o.fromX = x;
     o.fromZ = z;
     o.r = r;
+    o.y = y;
     o.owner = owner;
     o.dead = dead;
   }
@@ -144,23 +151,23 @@ export class Traffic {
       const r = c.halfWidth + 0.05;
       const end = c.halfLength - r;
       for (const f of [-end, 0, end]) {
-        this.add(c.position.x + c.forward.x * f, c.position.z + c.forward.z * f, r, c.velocity, c, !own);
+        this.add(c.position.x + c.forward.x * f, c.position.z + c.forward.z * f, r, c.velocity, c, !own, 0, c.position.y);
       }
-      if (!own && c.velocity.length() > 2) this.add(c.position.x, c.position.z, r, c.velocity, c, true, 0.5);
+      if (!own && c.velocity.length() > 2) this.add(c.position.x, c.position.z, r, c.velocity, c, true, 0.5, c.position.y);
     }
     const { playerCar: mine, player } = this;
     const parked = mine.velocity.length() < 0.5;
     for (const f of [-1.2, 0, 1.2]) {
-      this.add(mine.position.x + mine.forward.x * f, mine.position.z + mine.forward.z * f, 0.95, mine.velocity, mine, parked);
+      this.add(mine.position.x + mine.forward.x * f, mine.position.z + mine.forward.z * f, 0.95, mine.velocity, mine, parked, 0, mine.position.y - 0.7);
     }
     // Where the player is about to be counts too, so drivers brake for a car cutting across.
     if (!parked) for (const soon of [0.4, 0.8]) {
-      this.add(mine.position.x, mine.position.z, 0.95, mine.velocity, mine, false, soon);
+      this.add(mine.position.x, mine.position.z, 0.95, mine.velocity, mine, false, soon, mine.position.y - 0.7);
     }
     if (!driving) {
       const v = player.posture === 'down' ? player.tumble.velocity : player.velocity;
-      this.add(player.feet.x, player.feet.z, 0.45, v, player, false);
-      this.add(player.feet.x, player.feet.z, 0.45, v, player, false, 0.6);
+      this.add(player.feet.x, player.feet.z, 0.45, v, player, false, 0, player.feet.y);
+      this.add(player.feet.x, player.feet.z, 0.45, v, player, false, 0.6, player.feet.y);
     }
     for (const w of this.walkers) this.add(w.feet.x, w.feet.z, 0.45, w.velocity, w, false);
     for (const f of this.props.footprints()) this.add(f.x, f.z, f.r, null, null, true);
@@ -182,9 +189,9 @@ export class Traffic {
   }
 
   /** Room for one more car on a random lane that passes the test. */
-  private freeSpot(allowed: (x: number, z: number) => boolean): { track: Track; s: number } | null {
+  private freeSpot(allowed: (x: number, z: number) => boolean, highway = false): { track: Track; s: number } | null {
     for (let attempt = 0; attempt < 40; attempt++) {
-      const track = this.rnd.pick(this.lanes);
+      const track = this.rnd.pick(highway ? this.highway : this.lanes);
       const s = this.rnd.range(6, track.length - 12);
       const p = track.at(s, spot);
       if (!allowed(p.x, p.z)) continue;
@@ -220,6 +227,12 @@ export class Traffic {
     if (car) this.replace(car, unseen);
   }
 
+  /** Gone to the bottom of the river. Another one takes its place somewhere else. */
+  sink(car: TrafficCar): void {
+    if (car.patrol) return car.stow();
+    this.replace(car, () => true);
+  }
+
   private outOfPlace(c: TrafficCar): boolean {
     if (c.patrol) return false;
     if (c.ride.burning && !c.ride.burnt) return false;
@@ -244,10 +257,10 @@ export class Traffic {
       car.goHome();
       return;
     }
-    const place = this.freeSpot(allowed);
+    const place = this.freeSpot(allowed, car.highway);
     if (!place) return;
     car.place(place.track, place.s, place.track.limit * 0.6);
-    this.add(car.position.x, car.position.z, 2.5, car.velocity, car, false);
+    this.add(car.position.x, car.position.z, 2.5, car.velocity, car, false, 0, car.position.y);
   }
 }
 

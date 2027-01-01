@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Track } from '../src/traffic/roads';
+import { roadHeight } from '../src/world/places';
 import { trafficScene } from './trafficScene';
 
 describe('ordinary traffic', () => {
@@ -30,7 +31,7 @@ describe('ordinary traffic', () => {
           if (c.track.kind === 'turn') turns.add(c.track);
           before[i] = c.track;
         }
-        furthestOut = Math.max(furthestOut, Math.abs(c.position.y), Math.abs(c.position.x) - 86, Math.abs(c.position.z) - 104);
+        furthestOut = Math.max(furthestOut, Math.abs(c.position.y - roadHeight(c.position.x, c.position.z)), -86 - c.position.x, c.position.x - 556, Math.abs(c.position.z) - 104);
       });
     });
     expect(seen.crashes).toBe(0);

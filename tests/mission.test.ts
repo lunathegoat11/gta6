@@ -109,7 +109,7 @@ describe('jobs', () => {
 
   it('fail for time, fire, police, arrest and death, and start again as if nothing had happened', () => {
     for (const [why, ruin] of [
-      [/time/, (w: Pretend, wait: (s: number) => void) => { void w; wait(91); }],
+      [/time/, (w: Pretend, wait: (s: number) => void) => { void w; wait(121); }],
       [/fire/, (w) => { w.inCar = true; w.car.burning = true; }],
       [/police/, (w) => { w.stars = 3; }],
       [/arrested/, (w) => { w.busted = true; }],

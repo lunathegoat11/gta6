@@ -7,6 +7,7 @@ import { Player, type Command } from '../player/player';
 import type { TrafficCar } from '../traffic/trafficCar';
 import { SOLID } from '../world/solids';
 import { towards, type Room } from '../world/ways';
+import { detour } from './detour';
 import { route } from './streets';
 
 const THINK_EVERY = 7;
@@ -54,6 +55,11 @@ export class Officer {
   private around = 0;
   private side = 1;
   private tries = 0;
+  /** Worked out step by step after being stuck for a while. */
+  private path: Vector3[] = [];
+  /** The nearest they have been to where they are going, and how long ago. */
+  private closest = Infinity;
+  private sinceCloser = 0;
   /** Where they were when they last got anywhere, and how long ago. */
   private mark = new Vector3();
   private idle = 0;
@@ -72,6 +78,8 @@ export class Officer {
     this.car = car;
     this.duty = 'hunt';
     this.age = this.down = this.lost = 0;
+    this.path.length = this.sinceCloser = 0;
+    this.closest = Infinity;
     this.trigger = -0.5;
     this.face = this.number + (swat ? SPECIAL : 0);
     this.sees = false;
@@ -158,6 +166,25 @@ export class Officer {
       this.tries = Math.min(5, this.tries + 1);
       this.side = -this.side;
       this.around = 0.7 + this.tries * 0.75;
+    }
+    // Shuffling to and fro is not getting anywhere either.
+    const left = feet.distanceTo(goal);
+    this.sinceCloser += TICK;
+    if (left < this.closest - 0.6 || left > this.closest + 9) [this.closest, this.sinceCloser] = [left, 0];
+    if (this.sinceCloser > 2.5 && left < 24) {
+      this.sinceCloser = 0;
+      this.closest = left;
+      this.path = detour(world, feet, goal);
+      this.around = 0;
+    }
+    while (this.path.length && Math.hypot(this.path[0]!.x - feet.x, this.path[0]!.z - feet.z) < 0.45) this.path.shift();
+    if (this.path.length) {
+      const next = this.path[0]!;
+      this.way.set(next.x - feet.x, 0, next.z - feet.z).normalize();
+      command.x = this.way.x;
+      command.z = this.way.z;
+      command.run = run && this.path.length > 4;
+      return;
     }
     this.around -= TICK;
     if (this.around > 0) {

@@ -1,10 +1,18 @@
 import { Vector3 } from 'three';
 import { AVENUE_X, STREET_Z } from '../world/grid';
+import { BROOKLYN, HIGHWAY_LANES, PIER } from '../world/places';
 
 /** Middle lines of the roads, for whoever doesn't care about lanes. */
 const OUTER_Z = STREET_Z + 66;
 const NODES = [-1, 1].flatMap((sx) => [-OUTER_Z, -STREET_Z, STREET_Z, OUTER_Z].map((z) => ({ x: sx * AVENUE_X, z })));
-const ROADS: [number, number][] = [[0, 1], [1, 2], [2, 3], [4, 5], [5, 6], [6, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+const MIDDLE = HIGHWAY_LANES.south[1];
+// The highway's two crossings and its ends, then Brooklyn's street and the pier.
+NODES.push(
+  { x: MIDDLE, z: -OUTER_Z }, { x: MIDDLE, z: OUTER_Z }, { x: MIDDLE, z: -200 }, { x: MIDDLE, z: 200 },
+  { x: BROOKLYN.loop - 8, z: STREET_Z }, { x: BROOKLYN.loop - 6, z: -195 }, { x: BROOKLYN.loop - 6, z: 195 }, { x: PIER.end - 12, z: PIER.z },
+);
+const ROADS: [number, number][] = [[0, 1], [1, 2], [2, 3], [4, 5], [5, 6], [6, 7], [0, 4], [1, 5], [2, 6], [3, 7],
+  [4, 8], [7, 9], [8, 9], [8, 10], [9, 11], [6, 12], [12, 13], [12, 14], [9, 15]];
 
 interface Place { road: number; x: number; z: number; off: number }
 

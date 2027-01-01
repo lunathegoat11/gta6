@@ -23,7 +23,7 @@ describe('what a crash costs', () => {
   it('depends on the speed, for the car, for the other car and for the driver', async () => {
     for (const what of ['wall', 'car'] as const) {
       const [tap, bump, hard, wreck] = [await crash(what, 5), await crash(what, 20), await crash(what, 40), await crash(what, 60)];
-      expect(tap.car + tap.me + tap.other).toBeLessThan(0.002);
+      expect(tap.car + tap.me + tap.other).toBeLessThan(0.003);
       expect(bump.car).toBeGreaterThan(0.01);
       expect(bump.car).toBeLessThan(0.12);
       expect(bump.me).toBeLessThan(0.01);

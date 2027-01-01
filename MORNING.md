@@ -8,16 +8,22 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 146 tests, one to three minutes
+npm test           # 154 tests, one to three minutes
 npm run build
 ```
 
-On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 360 draw calls and 3.3 million triangles.
+On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 200 to 700 draw calls and 2 to 4.5 million triangles.
 
 ## Works
 
 - 18+ screen, one city block, walking, driving with crashes, dents, fire and explosions, stealing cars, traffic with lights
 - A New York street: modelled brick fronts, fire escapes, lit shops, trees, real sky and low sun (docs/ASSETS.md)
+- New York around it (`src/world/newYork.ts`, places and heights in `places.ts`): FDR Drive with its own fast traffic and
+  tunnels, the East River, a pier, the Brooklyn Bridge to drive over, a few streets of Brooklyn, the skyline with the
+  Empire State, Chrysler and One WTC, the Statue of Liberty, street names, road signs, big screens on Second Avenue,
+  steam, bus stops, carts. Falling in the river is death
+- Waypoints with distances to whatever the story wants (`src/ui/waypoints.ts`)
+- The bar sells eight drinks. They take a while to be felt, bend walking and steering, and end on the sidewalk outside
 - Seven cars with their own shape and handling: Mustang, Camry, Crown Victoria taxi and NYPD, Tahoe, 911, Transit.
   Names are in one place, `NAMES` in `src/vehicle/ride.ts`
 - Police: 1 to 5 stars. They always hear where you are, roughly at one star and live at five, and people nearby point
@@ -45,6 +51,9 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 - Robbery: hold a gun on someone. Clerks have more, and an alarm button. Body armor at the gun shop
 
 ## Weak or missing
+
+- Brooklyn has traffic but nobody on foot yet, and no doors. Pedestrians only walk around our own block
+- Traffic uses the bridge, the highway and the circuit around the block. The other side streets are empty
 
 - You can't shoot from a car, and guns have no reloading movement, only the sound and the wait
 - Nobody has a voice; mouths move without sound. Every other shop window shows the same shelves
