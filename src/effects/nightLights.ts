@@ -1,12 +1,15 @@
 import {
   AdditiveBlending, DynamicDrawUsage, Group, InstancedMesh, Matrix4, PlaneGeometry, PointLight, Quaternion, ShaderMaterial, SpotLight, Vector3, Color, type Camera,
 } from 'three';
+import { TOUCH } from '../core/device';
 import type { TrafficCar } from '../traffic/trafficCar';
 import type { Car } from '../vehicle/car';
 import { SIZES } from '../vehicle/ride';
 import type { Prop } from '../world/props';
 
-const NEAR = 4; // street lamps that really shine, always the closest
+// Street lamps that really shine, always the closest. Every surface pays for each of them, by day as well, and on a
+// phone that is a third of the work. There the glow on the ground has to do.
+const NEAR = TOUCH ? 0 : 4;
 const SEEN = 190; // metres at which cars still have lights
 const WARM = new Color(1, 0.72, 0.42);
 const WHITE = new Color(1, 0.94, 0.82);

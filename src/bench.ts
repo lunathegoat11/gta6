@@ -1,4 +1,4 @@
-import { Vector3, type Camera, type InstancedMesh, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { FrontSide, MeshLambertMaterial, MeshStandardMaterial, NoToneMapping, Vector3, type Camera, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import { host } from './core/device';
 import type { Simulation } from './simulation';
 
@@ -41,8 +41,8 @@ export async function bench(game: Game): Promise<void> {
     size(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight);
   };
-  const run = async (name: string, frames = 60) => {
-    for (let i = 0; i < 20; i++) await frame();
+  const run = async (name: string, frames = 75) => {
+    for (let i = 0; i < 30; i++) await frame();
     const [apart, drawn, told]: [number[], number[], number[]] = [[], [], []];
     let last = await frame();
     for (let i = 0; i < frames; i++) {
@@ -66,45 +66,58 @@ export async function bench(game: Game): Promise<void> {
   say('pace', round(blank / 60));
   for (let i = 0; i < 120; i++) await frame();
 
-  for (const ratio of [1.35, 2, 2.5]) {
-    sharp(ratio);
-    wait = false;
-    await run(`free x${ratio}`);
-    wait = true;
-    await run(`wait x${ratio}`);
-  }
   sharp(2);
+  for (const on of [false, true]) {
+    wait = on;
+    await run(`${on ? 'wait' : 'free'} x2`);
+  }
 
   const without = async (name: string, off: () => () => void) => {
     const back = off();
-    await run(`without ${name}`);
+    await run(name);
     back();
   };
-  const hide = (test: (o: Object3D) => boolean) => () => {
-    const gone: Object3D[] = [];
-    scene.traverse((o) => { if (o.visible && test(o)) gone.push(o); });
-    for (const o of gone) o.layers.set(5);
-    return () => { for (const o of gone) o.layers.set(0); };
+  /** Every surface made by the same recipe, changed in the same way. */
+  const surfaces = (change: (m: MeshStandardMaterial) => void) => () => {
+    const all = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+    const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'envMap', 'envMapIntensity', 'side', 'alphaTest', 'transparent', 'onBeforeCompile'] as const;
+    scene.traverse((o) => { for (const m of [(o as Mesh).material].flat()) if ((m as MeshStandardMaterial)?.isMeshStandardMaterial && !all.has(m as MeshStandardMaterial)) all.set(m as MeshStandardMaterial, Object.fromEntries(keys.map((k) => [k, (m as MeshStandardMaterial)[k]])) as never); });
+    for (const m of all.keys()) { change(m); m.needsUpdate = true; }
+    return () => { for (const [m, was] of all) { Object.assign(m, was); m.needsUpdate = true; } };
   };
-  const named = (o: Object3D) => { const m = (o as Mesh).material; return (o as Mesh).isMesh && m && !Array.isArray(m) ? m.name || m.type : ''; };
-  await run('all');
-  await without('lamps', () => {
-    const lamps: Object3D[] = [];
-    scene.traverse((o) => { if ((o as unknown as { isPointLight?: boolean }).isPointLight || (o as unknown as { isSpotLight?: boolean }).isSpotLight) lamps.push(o); });
-    for (const l of lamps) l.visible = false;
-    return () => { for (const l of lamps) l.visible = true; };
-  });
-  await without('shadow lookups', () => {
-    const had: Mesh[] = [];
-    scene.traverse((o) => { if ((o as Mesh).isMesh && o.receiveShadow) had.push(o as Mesh); });
-    for (const o of had) o.receiveShadow = false;
+  const both = (...all: (() => () => void)[]) => () => { const back = all.map((f) => f()); return () => back.forEach((f) => f()); };
+  const sky = surfaces((m) => { m.envMap = null; });
+  const noSky = both(sky, () => { const was = scene.environment; scene.environment = null; return () => { scene.environment = was; }; });
+  const noNormals = surfaces((m) => { m.normalMap = null; });
+  const noExtras = surfaces((m) => { m.roughnessMap = m.metalnessMap = m.aoMap = null; });
+  const noShadows = () => {
+    const had: Object3D[] = [];
+    scene.traverse((o) => { if (o.receiveShadow) { o.receiveShadow = false; had.push(o); } });
     return () => { for (const o of had) o.receiveShadow = true; };
-  });
-  await without('shadow drawing', () => { renderer.shadowMap.autoUpdate = false; return () => { renderer.shadowMap.autoUpdate = true; }; });
-  await without('leaves', hide((o) => named(o) === 'ct_leaves'));
-  await without('people', hide((o) => !!(o as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh));
-  await without('copies', hide((o) => !!(o as InstancedMesh).isInstancedMesh));
-  await without('everything', hide((o) => !!(o as Mesh).isMesh));
+  };
+  const noLamps = () => {
+    const had: Object3D[] = [];
+    scene.traverse((o) => { if ((o as { isSpotLight?: boolean }).isSpotLight || (o as { isPointLight?: boolean }).isPointLight) { if (o.visible) had.push(o); o.visible = false; } });
+    return () => { for (const o of had) o.visible = true; };
+  };
+  const instead = (m: Material) => () => { scene.overrideMaterial = m; return () => { scene.overrideMaterial = null; }; };
+  const noTone = () => { const was = renderer.toneMapping; renderer.toneMapping = NoToneMapping; return () => { renderer.toneMapping = was; }; };
+  const oneSided = surfaces((m) => { m.side = FrontSide; });
+  const solid = surfaces((m) => { m.alphaTest = 0; m.transparent = false; });
+  wait = false;
+  const screen = (ratio: number) => () => { sharp(ratio); return () => sharp(2); };
+  const nothing = () => () => {};
+  // Twice, because the graphics chip changes its own speed as it goes.
+  for (let turn = 0; turn < 2; turn++) {
+    for (const [name, off] of [
+      ['all', nothing], ['screen 1.5', screen(1.5)], ['screen 1', screen(1)], ['no sky light', noSky], ['no normal maps', noNormals], ['no rough or ao maps', noExtras],
+      ['no shadow lookups', noShadows], ['no lamps', noLamps], ['no tone mapping', noTone], ['one sided', oneSided], ['nothing see-through', solid],
+      ['no lamps, normal or ao maps', both(noLamps, noNormals, noExtras)], ['all plain standard', instead(new MeshStandardMaterial({ color: 0x888888 }))],
+      ['all plain lambert', instead(new MeshLambertMaterial({ color: 0x888888 }))],
+    ] as [string, () => () => void][]) await without(name, off);
+  }
+  say('done', '');
+  if (!location.search.includes('long')) return;
 
   // What the phone really shows while going through the city.
   wait = false;
@@ -112,8 +125,8 @@ export async function bench(game: Game): Promise<void> {
     sharp(ratio);
     for (const [name, x, z] of [['home', 20, 25], ['north', -20, -92], ['west', -100, 24], ['river', 264, 10]] as const) {
       place(x, z);
-      for (let i = 0; i < 150; i++) await frame();
-      await run(`${name} x${ratio}`, 150);
+      for (let i = 0; i < 90; i++) await frame();
+      await run(`${name} x${ratio}`, 90);
     }
   }
   // Runs down the street, the way one moves through the city, and names the slow frames.
@@ -124,7 +137,7 @@ export async function bench(game: Game): Promise<void> {
   const programs = () => renderer.info.programs?.length ?? 0;
   let had = programs();
   let textures = renderer.info.memory.textures;
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 600; i++) {
     place(200 - i * 0.28, 33);
     const now = await frame();
     times.push(now - last);

@@ -77,7 +77,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
         case "home": show(.front)
         default:
             #if DEBUG
-            if let line = message.body as? String, line.hasPrefix("BENCH") { fputs(line + "\n", stderr) }
+            if let line = message.body as? String, line.hasPrefix("BENCH") {
+                let info = ProcessInfo.processInfo
+                fputs("\(line) heat \(info.thermalState.rawValue)\(info.isLowPowerModeEnabled ? " LOW POWER" : "")\n", stderr)
+            }
             #endif
         }
     }
@@ -121,6 +124,9 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
     func goHome() {
         guard page == .developer else { return }
+        #if DEBUG
+        fputs("BENCH stopped: somebody left the app or locked the phone\n", stderr)
+        #endif
         // Gives the page a moment to save before it goes.
         web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))") { [weak self] _, _ in self?.show(.front) }
     }
@@ -143,6 +149,9 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     #endif
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        #if DEBUG
+        fputs("BENCH stopped: iOS ended the game\n", stderr)
+        #endif
         show(.front)
     }
 

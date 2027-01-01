@@ -13,15 +13,31 @@ if (!chunk.includes(LOOKUP)) throw new Error('three.js changed how it looks up s
 const start = chunk.indexOf(LOOKUP);
 const end = chunk.indexOf(';', start) + 1;
 const shadow = chunk.slice(start, end).replace('directLight.color *= ', '');
-ShaderChunk.lights_fragment_begin = `
+// Nothing that faces away from the sun needs to know whether something else is in its way.
+const FACING = 'dot( geometryNormal, directLight.direction ) > 0.0';
+const both = `
 float movingShadow = 1.0;
 ${chunk.slice(0, start)}
 #if UNROLLED_LOOP_INDEX == 0
-  movingShadow = ${shadow}
+  movingShadow = ${FACING} ? ${shadow.slice(0, -1)} : 1.0;
 #else
-  directLight.color *= movingShadow * ( ${shadow.slice(0, -1)} );
+  directLight.color *= ${FACING} ? movingShadow * ( ${shadow.slice(0, -1)} ) : 0.0;
 #endif
 ${chunk.slice(end)}`;
+/*
+ * Every surface works through every lamp there is, also those that are off or far away: police lights, explosions, shots,
+ * headlights. On a phone that took longer than all the rest. So lamps that don't reach a spot are passed over, and so is
+ * the light of no strength.
+ */
+const SHINE = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+const pieces = both.split(SHINE);
+if (pieces.length !== 5) throw new Error('three.js changed how it adds up its lights');
+const [lamps, spots, suns, far, rest] = pieces as [string, string, string, string, string];
+ShaderChunk.lights_fragment_begin = `${lamps}if ( directLight.visible ) { ${SHINE} }${spots}if ( directLight.visible ) { ${SHINE} }${suns}${SHINE}${far}
+#if UNROLLED_LOOP_INDEX > 0
+  if ( directLight.color.r + directLight.color.g + directLight.color.b > 0.0 ) { ${SHINE} }
+#endif
+${rest}`;
 
 const AROUND = 48; // metres from the middle of the view that cars and people cast shadows
 
