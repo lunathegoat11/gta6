@@ -917,7 +917,7 @@ export class Simulation {
   private recognised(stars: number): void {
     const at = this.driving ? this.car.position : this.player.feet;
     if (this.unknown > 0) return;
-    const range = [0, 7, 13, 20, 28, 36][stars]! * (this.driving ? 0.6 : 1);
+    const range = [0, 7, 13, 20, 28, 36, 42][stars]! * (this.driving ? 0.6 : 1);
     let told = false;
     for (const p of this.everyone) {
       const { feet, heading } = p.body;

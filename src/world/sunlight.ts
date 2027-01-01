@@ -1,4 +1,4 @@
-import { DirectionalLight, ShaderChunk, type Camera, type Object3D, type Scene, type Vector3 } from 'three';
+import { DirectionalLight, ShaderChunk, type Bone, type Camera, type Mesh, type Object3D, type Scene, type Vector3 } from 'three';
 
 /*
  * One sun, two shadow maps. The city's is large and drawn once, then again only when something has been
@@ -28,6 +28,8 @@ export class Sunlight {
   readonly city = new DirectionalLight(0xffcf98, 5.6);
   private near = new DirectionalLight(0xffffff, 0);
   private casters: Object3D[] = [];
+  private standing: Object3D[] | null = null;
+  private cast: boolean | null = null;
   private stale = true;
 
   /** toward is the unit vector to the sun. */
@@ -68,9 +70,20 @@ export class Sunlight {
     city.shadow.needsUpdate = redraw;
     near.shadow.needsUpdate = !redraw;
     // Everything in the scene is offered to both maps, so what doesn't belong is switched off for the frame.
-    still.traverse((o) => { if (o.userData['casts']) o.castShadow = redraw; });
+    this.standing ??= (() => {
+      const all: Object3D[] = [];
+      still.traverse((o) => { if (o.userData['casts']) all.push(o); });
+      return all;
+    })();
+    if (this.cast !== redraw) for (const o of this.standing) o.castShadow = redraw;
+    this.cast = redraw;
     this.casters.length = 0;
-    for (const m of moving) m.traverse((o) => { if (o.userData['casts'] !== false) this.casters.push(o); });
+    const gather = (o: Object3D): void => {
+      if (o.userData['casts'] === false || (o as Bone).isBone) return;
+      if ((o as Mesh).isMesh) this.casters.push(o);
+      for (const c of o.children) gather(c);
+    };
+    for (const m of moving) gather(m);
     for (const o of this.casters) o.castShadow = !redraw;
     // Steps of a whole shadow pixel, or edges would crawl as the player walks.
     const pixel = (AROUND * 2) / near.shadow.mapSize.x;

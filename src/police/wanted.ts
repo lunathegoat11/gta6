@@ -1,10 +1,10 @@
 import { Vector3 } from 'three';
 import { TICK } from '../core/physics';
 
-export const MAX_STARS = 5;
+export const MAX_STARS = 6;
 /** They always know roughly where the player is. For each number of stars: seconds between two reports, and how far off those are, metres. */
-const REPORTS = [Infinity, 8, 5, 2.5, 1, 0.25];
-const OFF_BY = [0, 22, 13, 6, 2, 0];
+const REPORTS = [Infinity, 8, 5, 2.5, 1, 0.25, 0.2];
+const OFF_BY = [0, 22, 13, 6, 2, 0, 0];
 const FORGET = 3.5; // seconds out of sight before they start to search instead of chase
 
 export type Crime = 'theft' | 'assault' | 'ran over' | 'hit a patrol car' | 'hit an officer' | 'gunfire' | 'robbery' | 'shooting' | 'shot an officer' | 'other';
@@ -14,11 +14,11 @@ const LAW: Record<Crime, { least: number; most: number }> = {
   assault: { least: 1, most: 2 },
   'ran over': { least: 1, most: 4 },
   'hit a patrol car': { least: 2, most: 4 },
-  'hit an officer': { least: 3, most: 5 },
+  'hit an officer': { least: 3, most: 6 },
   robbery: { least: 2, most: 3 },
   gunfire: { least: 1, most: 2 },
   shooting: { least: 2, most: 4 },
-  'shot an officer': { least: 3, most: 5 },
+  'shot an officer': { least: 3, most: 6 },
   other: { least: 1, most: MAX_STARS },
 };
 

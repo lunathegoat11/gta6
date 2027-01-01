@@ -17,7 +17,7 @@ describe('wanted level', () => {
     for (let i = 0; i < 9; i++) w.report('assault', here);
     expect(w.stars).toBe(3);
     for (let i = 0; i < 9; i++) w.report('hit an officer', here);
-    expect(w.stars).toBe(5);
+    expect(w.stars).toBe(6);
   });
 
   it('goes after hiding long enough, and not while seen', () => {

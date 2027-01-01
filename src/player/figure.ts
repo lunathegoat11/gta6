@@ -119,12 +119,25 @@ export class Figure {
     );
   }
 
+  /** Where figures live while anyone can see them. Out of it, their bones cost nothing. */
+  static stage: Object3D | null = null;
+
   set visible(on: boolean) {
     this.root.visible = this.shadow.visible = on;
+    if (!Figure.stage) return;
+    if (on && !this.root.parent) Figure.stage.add(this.root, this.shadow);
+    else if (!on && this.root.parent) {
+      this.root.removeFromParent();
+      this.shadow.removeFromParent();
+    }
   }
 
+  private turnOf = Math.floor(Math.random() * 12);
+  private owed = 0;
+
   /** On their feet. at is the smoothed position between physics ticks; ground is the height below it. */
-  update(player: Player, at: Vector3, ground: number, dt: number): void {
+  /** every: how many frames one pose may last. Nobody can tell from far away. */
+  update(player: Player, at: Vector3, ground: number, dt: number, every = 1): void {
     this.turn(player.heading, dt);
     this.bleed(player, dt);
     this.express(player, dt);
@@ -132,6 +145,14 @@ export class Figure {
     this.drawnY = this.drawnY === null || !player.grounded ? at.y : MathUtils.damp(this.drawnY, at.y, 22, dt);
 
     this.speed = MathUtils.damp(this.speed, player.actual.length(), 14, dt);
+    if (every > 1 && ++this.turnOf % every && player.swing < 0 && player.flinch > 0.5) {
+      this.owed += dt;
+      this.root.position.set(at.x, this.drawnY, at.z);
+      this.root.quaternion.setFromAxisAngle(UP, this.heading!);
+      return this.placeShadow(at, ground);
+    }
+    dt += this.owed;
+    this.owed = 0;
     this.leap(player, dt);
     const pace = this.speed / ((this.size / SCALE) * this.legs); // short legs take more steps
     // Standing gives way to walking, and walking to running, each by its share.
@@ -171,6 +192,9 @@ export class Figure {
     if (player.armed) holdUp(this.bones, player.gun, player.tilt, MathUtils.smoothstep(player.aiming, 0, 1));
     if (player.armed) this.draw(player.gun);
     else for (const model of this.guns.values()) model.visible = false;
+
+    // The renderer need not look through the skeleton of someone with empty hands.
+    this.bones[0]!.visible = player.armed || this.beanie !== null;
 
     // Into the bend when turning at speed.
     this.model.position.set(0, 0, 0);

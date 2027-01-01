@@ -18,13 +18,13 @@ import { Wanted, type Crime } from './wanted';
 export const PATROLS = 6;
 const OFFICERS = 14;
 /** Patrol cars on duty for each number of stars, seconds between shots, and how far shots stray, radians. */
-const FORCE = [0, 2, 3, 4, 5, 6];
-const HASTE = [9, 9, 9, 1.15, 0.9, 0.7];
+const FORCE = [0, 2, 3, 4, 5, 6, 6];
+const HASTE = [9, 9, 9, 1.15, 0.9, 0.7, 0.55];
 /** Helicopters, vans of the special unit, and seconds between a gunner's bursts. */
-const HELICOPTERS = [0, 0, 0, 0, 1, 2];
-const SWAT_VANS = [0, 0, 0, 0, 1, 2];
-const BURSTS = [0, 0, 0, 0, 2.6, 1.7];
-const STRAY = [0, 0, 0, 0.05, 0.042, 0.032];
+const HELICOPTERS = [0, 0, 0, 0, 1, 2, 2];
+const SWAT_VANS = [0, 0, 0, 0, 1, 2, 5];
+const BURSTS = [0, 0, 0, 0, 2.6, 1.7, 1.2];
+const STRAY = [0, 0, 0, 0.05, 0.042, 0.032, 0.027];
 const SHOOTS_FROM = 3;
 const RAMS_FROM = 3;
 const WHITE = 0xdfe3e8;

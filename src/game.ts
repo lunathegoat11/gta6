@@ -101,6 +101,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const sun = new Sunlight(scene, look.sun);
   const block = createBlock(SEED, look);
   scene.add(block.group);
+  // The city doesn't move, so where its pieces are has to be worked out only once.
+  block.group.updateMatrixWorld(true);
+  block.group.matrixWorldAutoUpdate = false;
 
   const [world, nav] = await Promise.all([createWorld(block.solids), buildCityMesh(block)]);
   const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { nav, meshes: block.looseMeshes });
@@ -112,6 +115,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   player.heading = FACING_WEST + Math.PI;
   const figure = new Figure(PLAYER_LOOK);
   /** Everyone else on foot, each with a figure for every look they have had so far. */
+  Figure.stage = scene;
   const others = [
     ...sim.everyone.map((who) => ({ who, lookOf: strangerLook, looks: new Map<object, Figure>() })),
     ...sim.police.officers.map((who) => ({ who, lookOf: officerLook, looks: new Map<object, Figure>() })),
@@ -645,9 +649,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
     trigger.fresh ||= free && clicked && arsenal.held !== null;
   };
 
-  const drawPerson = (f: Figure, who: Player, blend: number, dt: number) => {
+  const drawPerson = (f: Figure, who: Player, blend: number, dt: number, every = 1) => {
     drawn.lerpVectors(who.previous, who.feet, blend);
-    if (who.posture === 'up') return f.update(who, drawn, groundBelow(drawn, 0.5), dt);
+    if (who.posture === 'up') return f.update(who, drawn, groundBelow(drawn, 0.5), dt, every);
     drawnTurn.slerpQuaternions(who.previousRotation, who.rotation, blend);
     f.updateDown(who, drawn, drawnTurn, groundBelow(drawn, 0.5), dt);
   };
@@ -1087,22 +1091,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (!sim.driving) drawPerson(figure, player, blend, dt);
     figure.shadow.visible = !sim.driving && !sim.drowned;
     for (const { who, looks, lookOf } of others) {
-      for (const f of looks.values()) f.visible = false;
-      if (!who.active) continue;
-      const look = lookOf(who.face);
-      let f = looks.get(look);
+      const look = who.active ? lookOf(who.face) : null;
+      let f = look ? looks.get(look) : undefined;
+      for (const g of looks.values()) if (g !== f && g.root.visible) g.visible = false;
+      if (!look) continue;
       if (!f) {
         looks.set(look, (f = new Figure(look)));
         scene.add(f.root, f.shadow);
       }
       if (look.stage) f.cue((sound.beat * 60) / TEMPO); // the stage crew keeps in step
+      const away = Math.hypot(who.body.feet.x - camera.position.x, who.body.feet.z - camera.position.z);
       f.visible = true;
-      drawPerson(f, who.body, blend, dt);
+      drawPerson(f, who.body, blend, dt, away > 60 ? 4 : away > 30 ? 2 : 1);
       // Nobody stands in front of the lens. Between the camera and the player they can't be shot either.
       if (sim.driving || flying) continue;
-      const near = Math.hypot(who.body.feet.x - camera.position.x, who.body.feet.z - camera.position.z);
+      const near = away;
       const own = Math.hypot(player.feet.x - camera.position.x, player.feet.z - camera.position.z);
-      if (near < 0.8 || (follow.close > 0.3 && near < own - 0.2)) f.visible = false;
+      if (near < 0.8 || (follow.close > 0.3 && near < own - 0.2)) f.root.visible = false;
     }
     sinceSave += dt;
     if (sinceSave > 8 || mission.changes !== savedAt) {
@@ -1195,7 +1200,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     radar.draw(sim.driving ? carAt : player.feet, Math.atan2(middle.x, -middle.z) * -1, sim.driving ? car.heading : player.heading, sim.driving ? Math.abs(car.speed) : 0, sim.police, blips(), way, dt);
     bodies.length = 0;
     bodies.push(garage.group, carModel.root, trafficModel.group, figure.root);
-    for (const { looks } of others) for (const f of looks.values()) bodies.push(f.root);
+    for (const { looks } of others) for (const f of looks.values()) if (f.root.visible) bodies.push(f.root);
     sun.aim(block.group, bodies, camera, sim.driving ? carAt : player.feet);
     input.endFrame();
   };
