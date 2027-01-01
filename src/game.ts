@@ -8,6 +8,8 @@ import { ChaseCamera, FlyCamera, FollowCamera, TalkCamera } from './core/cameras
 import { FpsCounter } from './core/fpsCounter';
 import { Input } from './core/input';
 import { DROP, Mission } from './mission/mission';
+import { CrowdHelper, NavMeshHelper } from '@recast-navigation/three';
+import { buildCityMesh } from './nav/navmesh';
 import { Stage } from './mission/stage';
 import { GARAGE } from './mission/story';
 import { clearSave, readSave, writeSave } from './core/save';
@@ -80,8 +82,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const block = createBlock(SEED, look);
   scene.add(block.group);
 
-  const world = await createWorld(block.solids);
-  const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { meshes: block.looseMeshes });
+  const [world, nav] = await Promise.all([createWorld(block.solids), buildCityMesh(block)]);
+  const sim = new Simulation(world, block, { spawn: SPAWN, car: CAR_SPAWN }, { nav, meshes: block.looseMeshes });
   const { props, player, car, traffic, people, arsenal } = sim;
   for (const gun of GUNS) armory.set(gun, single(look, `gun_${gun}`));
   const pictures = photograph(renderer, look);
@@ -249,6 +251,17 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const save = () => writeSave({
     cash: arsenal.cash, guns: arsenal.pack(), armor: player.armor, ...wardrobe.pack(), guilt: sim.reputation.guilt, kills: sim.reputation.kills, memory: mission.phase === 'idle' ? mission.memory : mission.settled,
   });
+  /** While developing: where people can walk, and the crowd as Detour sees it. */
+  let drawnWays: NavMeshHelper | null = null;
+  let drawnCrowd: CrowdHelper | null = null;
+  const showWays = () => {
+    if (!drawnWays || !drawnCrowd) {
+      drawnWays = new NavMeshHelper(nav.navMesh, { navMeshMaterial: new MeshBasicMaterial({ color: 0x2f8fff, transparent: true, opacity: 0.35, depthWrite: false, wireframe: false }) });
+      drawnWays.position.y = 0.03;
+      drawnCrowd = new CrowdHelper(sim.walkers.crowd, { agentMaterial: new MeshBasicMaterial({ color: 0xffa020, wireframe: true }) });
+      scene.add(drawnWays, drawnCrowd);
+    } else drawnWays.visible = drawnCrowd.visible = !drawnWays.visible;
+  };
   let sinceSave = 0;
   let savedAt = 0;
   let forgetting = false;
@@ -332,6 +345,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
         sound.click();
       }
     }
+    if (import.meta.env.DEV && input.takePress('KeyN')) showWays();
+    drawnCrowd?.update();
     if (input.takePress('KeyO')) {
       options.toggle();
       if (options.open) document.exitPointerLock();

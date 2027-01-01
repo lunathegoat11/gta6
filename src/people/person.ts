@@ -1,8 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { TICK, groups } from '../core/physics';
-import { Player, type Command, type Stance } from '../player/player';
-import { towards, within, type Room } from '../world/ways';
+import type { Walker, Walkers } from '../nav/walkers';
+import { Player, RUN_SPEED, WALK_SPEED, type Command, type Stance } from '../player/player';
+
 import { SOLID, THIN, PLAYER, TRAFFIC, VEHICLE } from '../world/solids';
 
 /**
@@ -33,8 +34,6 @@ export interface Street {
   world: RAPIER.World;
   cars: readonly Hazard[];
   player: Player;
-  /** Rooms with one way out. */
-  rooms: readonly Room[];
   /** False while the player sits in a car. */
   onFoot: boolean;
 }
@@ -42,6 +41,7 @@ export interface Street {
 const THINK_EVERY = 8; // ticks between looking for the best way to run
 const DIRECTIONS = 12;
 const FEELER = 4.5; // metres looked ahead for obstacles
+const SPEEDING = 13; // metres per second from which a car is more than traffic
 const DANGER = 1.5; // seconds before a car arrives that people start to move
 const ARM = 1.0; // metres a fighter wants to be from the other
 const PATIENCE = 3; // bumps before someone has had enough
@@ -82,11 +82,18 @@ export class Person {
   private dodge = 0;
   private ticks = 0;
   private way = new Vector3();
-  private spot = new Vector3();
+  private safe = new Vector3();
 
-  constructor(world: RAPIER.World) {
+  /** Their place in the crowd, which knows the way. */
+  readonly nav: Walker;
+  /** Trouble has moved: look for another way to run. */
+  private alarmed = true;
+  private sinceLook = 0;
+
+  constructor(private world: RAPIER.World, walkers: Walkers) {
     this.body = new Player(world, FAR_AWAY);
     this.body.hide();
+    this.nav = walkers.add(this.body);
   }
 
   /** From 0, runs from a harsh word, to 1, hits back at anyone. */
@@ -105,18 +112,23 @@ export class Person {
     this.body.health = 1;
     this.body.wounds.length = 0;
     this.body.placeAt(feet);
+    this.nav.enter();
     this.become('walk', 0);
   }
 
   vanish(): void {
     this.active = false;
+    this.nav.leave();
     this.foe = null;
     this.body.placeAt(FAR_AWAY);
     this.body.hide();
   }
 
   private become(state: State, left: number): void {
-    if (this.state !== state) this.time = 0;
+    if (this.state !== state) {
+      this.time = 0;
+      this.nav.halt();
+    }
     this.state = state;
     this.left = left;
     if (state !== 'fight') this.foe = null;
@@ -125,6 +137,7 @@ export class Person {
 
   flee(from: Vector3, seconds: number): void {
     if (this.brave) return;
+    this.alarmed = true;
     if (this.state === 'fall') {
       this.after = 'flee';
       this.fear.copy(from);
@@ -247,6 +260,31 @@ export class Person {
     this.foe = by; // remembered for when they are up again
   }
 
+  /** Goes to a place on foot, around whatever and whoever is in the way. speed is in metres per second. */
+  walkTo(x: number, z: number, speed: number, hurry = false): void {
+    const { feet } = this.body;
+    this.nav.to(x, feet.y, z, speed, hurry);
+    this.follow(x - feet.x, z - feet.z);
+  }
+
+  /** Moves the way the crowd says. Where it has no answer, for example on top of something, whatever way is clear will do. */
+  private follow(x: number, z: number): void {
+    const { command, nav, body: { feet } } = this;
+    const lost = nav.agent === null || nav.stuck > 0.7;
+    if (lost && nav.stuck > 2) nav.stuck = 0; // and then another try
+    const v = nav.velocity;
+    command.run = nav.speed > WALK_SPEED;
+    const most = command.run ? RUN_SPEED : WALK_SPEED;
+    if (!lost) {
+      command.x = v.x / most;
+      command.z = v.z / most;
+      return;
+    }
+    if (this.ticks % THINK_EVERY === 0) clearest(this.world, feet, x, z, this.way);
+    command.x = this.way.x;
+    command.z = this.way.z;
+  }
+
   /** One physics tick: decide, then move. stroll fills in the command for someone with nothing on their mind. */
   live(street: Street, stroll: (p: Person) => void): void {
     const { body, command } = this;
@@ -255,6 +293,7 @@ export class Person {
     this.age += TICK;
     this.sinceBump += TICK;
     if (this.sinceBump > 12) this.bumps = 0;
+    if (body.posture !== 'up') this.nav.halt();
     if (body.posture === 'out') {
       // Out cold until the street is tidied up.
       body.previous.copy(body.feet);
@@ -290,7 +329,7 @@ export class Person {
     else if (this.state === 'look') {
       body.turnTo(Math.atan2(this.fear.x - body.feet.x, this.fear.z - body.feet.z));
       if (this.left <= 0) this.become('walk', 0);
-    } else if (this.state === 'flee') this.run(street);
+    } else if (this.state === 'flee') this.run();
     else if (this.state === 'fight') this.brawl(street);
     body.tick(command);
   }
@@ -306,38 +345,42 @@ export class Person {
       const x = feet.x - car.position.x;
       const z = feet.z - car.position.z;
       const ahead = (x * vx + z * vz) / speed;
-      if (ahead < 0 || ahead > car.halfLength + speed * DANGER) continue;
+      const speeding = speed > SPEEDING;
+      if (ahead < 0 || ahead > car.halfLength + speed * (speeding ? DANGER * 1.5 : DANGER)) continue;
       const aside = (x * vz - z * vx) / speed; // how far they stand to the left of its path
-      if (Math.abs(aside) > car.halfWidth + 1.1) continue;
+      if (Math.abs(aside) > car.halfWidth + (speeding ? 1.9 : 1.1)) continue;
       const side = aside >= 0 ? 1 : -1;
       this.way.set((side * vz) / speed, 0, (-side * vx) / speed);
       this.dodge = 0.45;
       this.fear.copy(car.position);
-      if (this.state !== 'flee') this.become('flee', 2.2);
+      this.alarmed = true;
+      if (this.state !== 'flee') this.become('flee', speeding ? 5 : 2.2);
       break;
     }
     if (this.dodge <= 0) return false;
-    this.command.x = this.way.x;
-    this.command.z = this.way.z;
+    this.nav.push(this.way.x, this.way.z, RUN_SPEED);
+    // The first step is their own: there is no time to ask.
+    const v = this.nav.velocity;
+    const led = v.x * this.way.x + v.z * this.way.z > RUN_SPEED * 0.3;
+    this.command.x = led ? v.x / RUN_SPEED : this.way.x;
+    this.command.z = led ? v.z / RUN_SPEED : this.way.z;
     this.command.run = true;
     return true;
   }
 
-  /** Runs whichever way is clearest and leads away from what frightened them. */
-  private run(street: Street): void {
-    const { command, body: { feet } } = this;
-    if (this.ticks % THINK_EVERY === 0 || this.time < TICK * 1.5) {
-      // Indoors only the door helps, wherever the trouble is.
-      const room = street.rooms.find((r) => within(r, feet));
-      if (room) {
-        this.left = Math.max(this.left, 3);
-        const out = towards(street.rooms, feet, this.spot.set(room.door.x, feet.y, room.inside.front + 6), this.spot);
-        clearest(street.world, feet, out.x - feet.x, out.z - feet.z, this.way);
-      } else clearest(street.world, feet, feet.x - this.fear.x, feet.z - this.fear.z, this.way);
+  /** Runs to somewhere safe, by a way that doesn't lead past what frightened them. */
+  private run(): void {
+    const { nav, body: { feet } } = this;
+    this.sinceLook += TICK;
+    const left = nav.left;
+    if (this.alarmed || (this.sinceLook > 1.4 && (left === null || left < 2.5 || nav.stuck > 0.5))) {
+      this.alarmed = false;
+      this.sinceLook = 0;
+      const goal = nav.refuge(this.fear);
+      if (goal) this.safe.copy(goal);
+      else this.safe.copy(feet).multiplyScalar(2).sub(this.fear); // anywhere but here
     }
-    command.x = this.way.x;
-    command.z = this.way.z;
-    command.run = true;
+    this.walkTo(this.safe.x, this.safe.z, RUN_SPEED, true);
     if (this.left <= 0) this.stare(this.fear, 1.5); // a look back before walking on
   }
 

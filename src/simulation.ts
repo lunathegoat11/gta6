@@ -2,13 +2,15 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { MathUtils, Vector3, type InstancedMesh } from 'three';
 import { TICK } from './core/physics';
 import { MEET, VINCENT } from './mission/story';
+import type { CityMesh } from './nav/navmesh';
+import { Walkers, type Walker } from './nav/walkers';
 import { towards } from './world/ways';
 import { Crowd } from './people/crowd';
 import { DANA, GANG } from './people/looks';
 import { People } from './people/people';
 import { Person, inReach, type Alarm, type Hazard, type Street } from './people/person';
 import { PATROLS, Police } from './police/police';
-import { Player, RADIUS, type Command, type Trigger } from './player/player';
+import { Player, RADIUS, WALK_SPEED, type Command, type Trigger } from './player/player';
 import { Traffic, runsInto, type ParkedPlan } from './traffic/traffic';
 import type { TrafficCar } from './traffic/trafficCar';
 import { clearLine } from './police/officer';
@@ -81,6 +83,10 @@ export class Simulation {
   readonly gang: Person[];
   gangAttacks = false;
   private gangAim = [0, 0, 0];
+  /** The crowd that guides everyone on foot. */
+  readonly walkers: Walkers;
+  /** Those it doesn't guide, but has to lead people around. */
+  private others: { walker: Walker; there: () => boolean }[];
   readonly shops: Shop[];
   /** Money taken at gunpoint this tick. */
   loot = 0;
@@ -110,30 +116,35 @@ export class Simulation {
 
   constructor(
     readonly world: RAPIER.World, plan: Plan, private place: { spawn: Vector3; car: { x: number; z: number; heading: number } },
-    { size = 24, meshes }: { size?: number; meshes?: Map<ShapeBatch, InstancedMesh[]> } = {},
+    { nav, size = 24, meshes }: { nav: CityMesh; size?: number; meshes?: Map<ShapeBatch, InstancedMesh[]> },
   ) {
     this.props = new Props(world, plan.props, meshes);
     this.player = new Player(world, place.spawn);
     this.car = new Car(world, place.car.x, place.car.z, place.car.heading);
     this.own = this.car.ride;
     this.traffic = new Traffic(world, this.player, this.car, this.props, size, plan.parked, PATROLS);
-    this.people = new People(world, this.traffic);
-    this.crowd = new Crowd(world, CROWD, new Random(4242), this.player.feet);
-    this.gang = [0, 1, 2].map(() => new Person(world));
-    this.dana = new Person(world);
+    const walkers = (this.walkers = new Walkers(nav));
+    this.crowd = new Crowd(world, walkers, CROWD, new Random(4242), this.player.feet);
+    this.people = new People(world, this.traffic, walkers, this.crowd);
+    this.gang = [0, 1, 2].map(() => new Person(world, walkers));
+    this.dana = new Person(world, walkers);
     this.dana.appear(DANA, HOME);
     this.dana.wary = 0.2; // she has heard shots before
     this.dana.body.heading = 0;
     this.rooms = plan.shops;
     this.shops = plan.shops.map((shop, i) => {
-      const clerk = new Person(world);
+      const clerk = new Person(world, walkers);
       clerk.appear(CLERK_FACE + i, new Vector3(shop.clerk.x, 0.2, shop.clerk.z));
-      const guests = shop.guests.map(() => new Person(world));
+      const guests = shop.guests.map(() => new Person(world, walkers));
       return { plan: shop, clerk, guests, emptied: 0 };
     });
     this.everyone = [...this.people.all, ...this.crowd.all, ...this.shops.flatMap((s) => [s.clerk, ...s.guests]), this.dana, ...this.gang];
     this.cars = [this.car, ...this.traffic.cars];
     this.police = new Police(world, this.traffic, new Random(911), plan.shops);
+    this.others = [
+      { walker: walkers.add(this.player, true), there: () => !this.driving },
+      ...this.police.officers.map((o) => ({ walker: walkers.add(o.body, true), there: () => o.active })),
+    ];
   }
 
   /** The car whose door the player can reach, or null. */
@@ -277,7 +288,11 @@ export class Simulation {
     for (const { active, body } of [...this.everyone, ...this.police.officers]) if (active && body.posture === 'up') traffic.walkers.push(body);
     traffic.tick(this.driving);
     this.meet();
-    const street: Street = { world, cars: this.cars, player, onFoot: !this.driving, rooms: this.rooms };
+    for (const { walker, there } of this.others) {
+      if (there() !== (walker.agent !== null)) there() ? walker.enter() : walker.leave();
+    }
+    this.walkers.step();
+    const street: Street = { world, cars: this.cars, player, onFoot: !this.driving };
     people.tick(street);
     this.crowd.tick(street);
     this.keepShops(street);
@@ -515,12 +530,9 @@ export class Simulation {
     // She is always back by the next time.
     if (away > 30 && (!dana.active || far > 0.8 || dana.body.posture === 'out')) dana.appear(DANA, HOME);
     if (!dana.active) return;
-    dana.live(street, ({ body, command }) => {
+    dana.live(street, ({ body }) => {
       if (far > 0.35) {
-        const to = towards(this.rooms, feet, HOME, this.push);
-        const length = Math.max(1, Math.hypot(to.x - feet.x, to.z - feet.z));
-        command.x = ((to.x - feet.x) / length) * 0.8;
-        command.z = ((to.z - feet.z) / length) * 0.8;
+        dana.walkTo(HOME.x, HOME.z, 1.7);
       } else body.turnTo(away < 9 && !this.driving ? Math.atan2(player.feet.x - feet.x, player.feet.z - feet.z) : 0);
     });
   }
@@ -540,10 +552,9 @@ export class Simulation {
         if (away > 45) clerk.appear(clerk.face, new Vector3(post.x, 0.2, post.z));
         continue;
       }
-      clerk.live(street, ({ body, command }) => {
+      clerk.live(street, ({ body }) => {
         if (far > 0.35) {
-          command.x = (post.x - body.feet.x) / Math.max(far, 1);
-          command.z = (post.z - body.feet.z) / Math.max(far, 1);
+          clerk.walkTo(post.x, post.z, WALK_SPEED);
         } else body.turnTo(away < 7 && !this.driving ? Math.atan2(player.feet.x - body.feet.x, player.feet.z - body.feet.z) : Math.atan2(plan.customer.x - post.x, plan.customer.z - post.z));
       });
     }
@@ -561,12 +572,11 @@ export class Simulation {
         return;
       }
       if (away > 50) return p.vanish();
-      p.live(street, ({ body, command }) => {
+      p.live(street, ({ body }) => {
         const [x, z] = [spot.x - body.feet.x, spot.z - body.feet.z];
         const far = Math.hypot(x, z);
         if (far > 0.45) {
-          command.x = (x / Math.max(far, 1)) * 0.7;
-          command.z = (z / Math.max(far, 1)) * 0.7;
+          p.walkTo(spot.x, spot.z, 1.5);
         } else body.turnTo(spot.heading);
       });
     });

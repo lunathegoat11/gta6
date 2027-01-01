@@ -1,9 +1,12 @@
 import { Vector3 } from 'three';
 import { createWorld } from '../src/core/physics';
+import { buildCityMesh } from '../src/nav/navmesh';
 import { Simulation } from '../src/simulation';
 import { layOutBlock } from '../src/world/block';
 
 const plan = layOutBlock(1987);
+/** The same for every test in a file. */
+let mesh: ReturnType<typeof buildCityMesh> | null = null;
 export const MOVING = 24;
 
 /** The street as the game runs it, without drawing anything. */
@@ -12,7 +15,7 @@ export async function trafficScene({
 } = {}) {
   const world = await createWorld(plan.solids);
   const spawn = new Vector3(...feet);
-  const sim = new Simulation(world, plan, { spawn, car: { x: x!, z: z!, heading: heading! } }, { size });
+  const sim = new Simulation(world, plan, { spawn, car: { x: x!, z: z!, heading: heading! } }, { nav: await (mesh ??= buildCityMesh(plan)), size });
   const { props, car, player, traffic, people } = sim;
   sim.driving = driving;
   const seen = { crashes: 0, struck: 0, blasts: 0 };

@@ -8,7 +8,7 @@ Updated December 31, 2026, after a full review. Everything is committed on this 
 cd /Users/shlok/gta6
 npm ci
 npm run dev        # open the address it prints
-npm test           # 139 tests, one to three minutes
+npm test           # 146 tests, one to three minutes
 npm run build
 ```
 
@@ -25,6 +25,9 @@ On an Apple M5 MacBook Air it holds 60 FPS with about 7 ms of work per frame, 36
 - Crashes cost by speed: nothing at 5 mph, a wreck at 60, death at 90 into a wall. The other car and the driver suffer too
 - Wasted screen, and a reputation from Clean to Irredeemable. The last one is for good (T resets it)
 - People: walk, look, flee, fight, fall. They react to bumps, punches, explosions, crashes and cars coming at them
+- Everyone on foot except the police is guided by a navmesh and Detour's crowd (recast-navigation, MIT): around the block
+  on the sidewalks, past each other, away from shots and speeding cars. Rapier moves the bodies. `src/nav/`; N draws it
+  while developing
 - Realistic people: 27 characters from Microsoft Rocketbox. They blink, talk and
   scream, sit at the wheel, and show bought clothes and wounds. Dana is one of them
 - Punching: click, or Q

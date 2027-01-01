@@ -475,8 +475,8 @@ class BlockBuilder {
     this.furnish('decks', x, back + 0.95, 0, 2.6, 1.05, 0.85, CURB + STAGE);
     for (const s of [-1, 1]) this.furnish('speaker', x + s * (wall - 0.55), back + 0.7, 0, 0.84, 1.9, 0.57, CURB + STAGE);
     this.furnish('backbar', x + wall, back + 8.2, -Math.PI / 2, 3.6, 2.6, 0.47);
-    this.furnish('bar', x + wall - 1.62, back + 8.2, -Math.PI / 2, 3.7, 1.08, 0.74);
-    for (const z of [6.9, 7.6, 9.4]) this.furnish('stool', x + wall - 2.35, back + z, 0, 0.36, 0.8, 0.36);
+    this.furnish('bar', x + wall - 1.9, back + 8.2, -Math.PI / 2, 3.7, 1.08, 0.74);
+    for (const z of [6.9, 7.6, 9.4]) this.furnish('stool', x + wall - 2.63, back + z, 0, 0.36, 0.8, 0.36);
     for (const z of [9.6, 12, 14.4]) this.furnish('booth', x - wall, back + z, Math.PI / 2, 2, 1, 0.75);
     for (const z of [9.6, 12, 14.4]) this.furnish('lowtable', x - wall + 1.25, back + z, 0, 0.5, 0.55, 0.5);
     this.furnish('booth', x + wall, back + 12.6, -Math.PI / 2, 2, 1, 0.75);
@@ -490,7 +490,7 @@ class BlockBuilder {
       });
     }
     this.shops.push({
-      kind: 'club', x, z: back + 7, clerk: { x: x + wall - 0.85, z: back + 8.2 }, customer: { x: x + wall - 2.6, z: back + 8.5 }, door: { x, z: front }, till: [400, 900], guests, floor, inside: { back, front, half: width / 2 },
+      kind: 'club', x, z: back + 7, clerk: { x: x + wall - 0.98, z: back + 8.2 }, customer: { x: x + wall - 2.9, z: back + 8.5 }, door: { x, z: front }, till: [400, 900], guests, floor, inside: { back, front, half: width / 2 },
       neon: { word: 'CLUB', color: '#ff2fd0', x: x - width / 3, y: CURB + 2, z: front - 0.24, width: 1.9 },
     });
   }

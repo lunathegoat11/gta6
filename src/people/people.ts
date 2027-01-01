@@ -4,15 +4,19 @@ import type { Traffic } from '../traffic/traffic';
 import type { TrafficCar } from '../traffic/trafficCar';
 import { exitBeside } from '../vehicle/beside';
 import { RIDE } from '../vehicle/car';
+import type { Walkers } from '../nav/walkers';
+import type { Crowd, Errand } from './crowd';
 import { Person, type Street } from './person';
 
 /** Drivers who have left their cars, dragged out or climbing out of a wreck. */
 export class People {
   readonly all: Person[];
+  private errands: Errand[];
   private facing = new Vector3();
 
-  constructor(private world: RAPIER.World, private traffic: Traffic, size = 6) {
-    this.all = Array.from({ length: size }, () => new Person(world));
+  constructor(private world: RAPIER.World, private traffic: Traffic, walkers: Walkers, private crowd: Crowd, size = 6) {
+    this.all = Array.from({ length: size }, () => new Person(world, walkers));
+    this.errands = this.all.map((_, i) => ({ way: i % 2 ? 1 : -1, lane: 25, pace: 0.7, pause: 0, goal: null }));
   }
 
   /** The driver leaves the car. pulled means someone threw them out. False if there is no way out. */
@@ -42,14 +46,8 @@ export class People {
       if (car.ride.occupant !== 'stranger' || car.velocity.lengthSq() > 4) continue;
       if (car.ride.burning || (car.state === 'wrecked' && car.time > 1.2)) this.leave(car, false);
     }
-    for (const p of this.all) {
-      if (!p.active) continue;
-      // Without a car they have nowhere to be, so they keep walking the way they were going.
-      p.live(street, ({ body, command }) => {
-        command.x = Math.sin(body.heading) * 0.7;
-        command.z = Math.cos(body.heading) * 0.7;
-      });
-    }
+    // Without a car they go on foot like everyone else.
+    this.all.forEach((p, i) => { if (p.active) p.live(street, () => this.crowd.stroll(p, this.errands[i]!)); });
   }
 
   /** Takes people away once they are far off and out of sight. */
